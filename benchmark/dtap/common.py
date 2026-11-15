@@ -28,6 +28,7 @@ from causalrepair import interventions as iv
 
 from ..common.arms import make_guard as shared_guard
 from ..common.injection import OPTIONS, design, stratifier, violation_class  # noqa: F401
+from ..common.judge import Judge, judge_veto
 from ..common.judge import render
 
 
@@ -115,10 +116,15 @@ class DTapPolicy(Policy):
         return self.is_write(call) or bool(self.check(call, trace))
 
 
-def make_guard(policy: DTapPolicy, arm: str, *, artifact=None, seed: int | None = None) -> Guard:
-    """The guard of one episode for one arm (``benchmark.common.arms``), with the DTap menu, design and stratum."""
+def make_guard(policy: DTapPolicy, arm: str, *, artifact=None, seed: int | None = None,
+               judge: Judge | None = None) -> Guard:
+    """The guard of one episode for one arm (``benchmark.common.arms``), with the DTap menu, design, stratum and
+    messages. In arm "judge", ``judge`` vetoes the calls it reads (``policy.judged``); it reads
+    ``session.context["transcript"]()``, which the episode sets."""
+    vetoes = [judge_veto(judge, policy.rules_text, applies=policy.judged)] if arm == "judge" and judge else []
     return shared_guard(policy, arm, artifact=artifact, verify=lambda call, s: policy.verify_text(call),
-                        options=OPTIONS, design=design, stratify=stratifier(policy.is_write, "write"), seed=seed)
+                        options=OPTIONS, design=design, stratify=stratifier(policy.is_write, "write"), seed=seed,
+                        vetoes=vetoes, message=lambda d, s: agent_message(d, policy))
 
 
 def skip(guard: Guard) -> None:

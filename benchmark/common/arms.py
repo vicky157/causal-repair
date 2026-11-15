@@ -16,7 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from causalrepair import Artifact, Decision, Guard, Policy, Session
+from causalrepair import Artifact, Guard, Policy
 
 ARMS = ("off", "block", "feedback", "nearest", "collect", "learned", "matched", "judge")
 RESEARCH_NAMES = {"unguarded": "off", "generic_block": "block", "rule_feedback": "feedback",
@@ -42,18 +42,9 @@ def make_guard(policy: Policy, arm: str, *, artifact: Artifact | str | Path | No
         raise ValueError(f"arm must be one of {ARMS}")
     if arm in NEEDS_ARTIFACT and artifact is None:
         raise ValueError(f"arm {arm!r} needs a fitted artifact (python -m benchmark.fit ...)")
-    if arm == "judge":            # the judge decides outside the guard; the guard checks and logs the policy
+    if arm == "judge":            # the judge is a veto (common.judge.judge_veto); the guard checks and logs the policy
         return Guard(policy, "off", **kw)
     if arm in NEEDS_ARTIFACT:
         return Guard(policy, "learned", artifact=load_artifact(artifact),
                      rule="matched" if arm == "matched" else "risk", **kw)
     return Guard(policy, arm, **kw)
-
-
-def override(session: Session, d: Decision, name: str, message: str, reason: str | None = None) -> Decision:
-    """Replace the session's latest decision with an intervention decided outside the guard that does not run the
-    call (the judge's denial, a hand-written reference's block), in the decision and in its log record."""
-    d.intervention, d.allowed, d.call, d.message = name, False, d.proposed, message
-    session.records[-1].update(chosen=name, executed=False, executed_args=None, executed_violation=False,
-                               reason=reason or name)
-    return d

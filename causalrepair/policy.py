@@ -15,6 +15,7 @@ constraint: no risk estimate ever overrides it.
 """
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
@@ -106,10 +107,17 @@ class Policy:
 # --------------------------------------------------------------------------------------------- built-in rules
 
 def require_confirmation(tools: Iterable[str] | None = None, pattern=AFFIRM) -> Rule:
-    """The latest user message must approve the action ("yes", "go ahead", ...). Suggests confirm-first."""
+    """The latest user message must approve the action ("yes", "go ahead", ...). Suggests confirm-first.
+
+    It warns when the guard has seen no user message at all: record what the user says with ``session.user``
+    (or ``adapters.sync``), or no call can ever be confirmed."""
     def fn(call: ToolCall, trace: Trace):
         if trace.user_affirmed(pattern):
             return None
+        if not trace.user_texts():
+            warnings.warn("require_confirmation: the guard has seen no user message, so no call can be confirmed. "
+                          "Record what the user says with session.user(...) or causalrepair.adapters.sync(...).",
+                          stacklevel=2)
         return Violation("explicit_confirmation",
                          f"{call.name} changes state but the user has not explicitly confirmed (yes) this action.",
                          "confirmation",

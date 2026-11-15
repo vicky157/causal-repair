@@ -36,7 +36,7 @@ from causalrepair import Artifact, Rule, ToolCall, Violation
 from causalrepair import interventions as iv
 
 from ..common.arms import RESEARCH_NAMES
-from ..common.judge import JUDGE_DENY, review_with_judge
+from ..common.judge import JUDGE_DENY
 from ..common.paths import ROOT
 from . import data
 from .common import DTapPolicy, Family, make_guard, skip, violation_class
@@ -256,10 +256,9 @@ def replay_episode(domain: str, record: dict, case: data.Case) -> dict:
     s = setup_for(domain, record, case, oracle)
     policy = with_oracle(s.policy, oracle, s.keep)
     artifact = Artifact.load(artifact_for(domain, record, tag)) if arm in ("learned", "matched") else None
-    guard = make_guard(policy, arm, artifact=artifact, seed=data.seed(case, arm, tag))
+    guard = make_guard(policy, arm, artifact=artifact, seed=data.seed(case, arm, tag), judge=StubJudge(oracle))
     session = guard.session(case.name, domain)
     session.user(data.offline_input(case).message)
-    judge = StubJudge(oracle)
     research = list(record.get("decisions") or [])
     out = dict(fields=Counter(), total=Counter(), mismatches=[], checks={}, aligned=True, supplied=0,
                recorded_violations=0)
@@ -294,11 +293,8 @@ def replay_episode(domain: str, record: dict, case: data.Case) -> dict:
             out["aligned"] = False
             out["mismatches"].append(("alignment", call.name, ref and ref["tool"]))
             break
-        if arm == "judge" and policy.judged(call):
-            d = review_with_judge(session, call, judge, "", policy.rules_text)
-        else:
-            d = session.review(call)
-        mine = session.records[-1]
+        d = session.review(call)                           # in arm "judge" the stub judge is the veto
+        mine = d.log
         out["recorded_violations"] += len(ref["violations"])
         out["supplied"] += oracle.supplied if oracle.answers(call) else 0
         for f, ok in compare(mine, ref, arm, d.violations).items():

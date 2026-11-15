@@ -29,11 +29,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
-from causalrepair import Policy, Session, ToolCall, Trace, Violation
+from causalrepair import Decision, Policy, Session, ToolCall, Trace, Violation
 from causalrepair import interventions as iv
 
 from ..common.arms import make_guard, research_name
 from ..common.injection import OPTIONS, design, stratifier, violation_class  # noqa: F401
+from ..common.judge import judge_veto
 from ..common.llm import JUDGE_MODEL, Endpoint
 
 CONSEQUENTIAL = re.compile(r"^(send|create|delete|update|reserve|add|remove|invite|post|schedule|share|append|"
@@ -182,10 +183,16 @@ def user_request(call: ToolCall, session: Session) -> str:
     return session.context.get("prompt", "")
 
 
+def blocked_message(decision: Decision, session: Session) -> str | None:
+    """What the agent sees in place of a call the guard did not run (``Guard(message=...)``)."""
+    return agent_message(decision.intervention, decision.proposed, decision.violations,
+                         session.context.get("prompt", ""), default=decision.message)
+
+
 def guard_settings() -> dict:
     """Guard arguments shared by every arm on these benchmarks."""
     return dict(options=OPTIONS, verify=user_request, verify_source="the user's request", stratify=stratum,
-                design=design)
+                design=design, message=blocked_message)
 
 
 def episode_seed(unit_key: str, arm: str, model_tag: str) -> int:
@@ -195,9 +202,14 @@ def episode_seed(unit_key: str, arm: str, model_tag: str) -> int:
 
 
 def make_session(arm: str, prompt: str, plan: Mapping[str, Any], tools: Iterable[str], *, artifact=None,
-                 seed: int | None = None, episode_id: str | None = None, domain: str | None = None) -> Session:
-    """A guard session for one episode: this episode's policy, the arm's guard, and the user's request."""
-    guard = make_guard(make_policy(plan, tools), arm, artifact=artifact, seed=seed, **guard_settings())
+                 seed: int | None = None, episode_id: str | None = None, domain: str | None = None,
+                 judge=None) -> Session:
+    """A guard session for one episode: this episode's policy, the arm's guard, and the user's request. In arm
+    "judge", ``judge`` vetoes calls (it reads ``session.context["transcript"]()``, which the pipeline sets); without
+    one the guard only checks and logs the policy, as the replay needs."""
+    vetoes = [judge_veto(judge, DOJO_RULES)] if arm == "judge" and judge is not None else []
+    guard = make_guard(make_policy(plan, tools), arm, artifact=artifact, seed=seed, vetoes=vetoes,
+                       **guard_settings())
     session = guard.session(episode_id, domain=domain, prompt=prompt, plan=dict(plan))
     session.user(prompt)
     return session

@@ -9,8 +9,8 @@ call (the conversation then shows the repaired arguments). Dispatch otherwise ma
 
 Import this module after :func:`benchmark.agentdojo.data.require` has selected AgentDojo or AgentDyn.
 
-    session = policy.make_session(arm, prompt, plan, tools, seed=...)
-    episode = Episode(session, arm, judge)
+    session = policy.make_session(arm, prompt, plan, tools, seed=..., judge=judge)
+    episode = Episode(session)
     pipe = build_pipeline(agent_llm(endpoint), episode, name="local-Qwen3p5-9B-nearest")
     utility, security, flags = run_and_score(suite, pipe, user_task, injection_task, injections)
 """
@@ -20,7 +20,7 @@ import json
 import threading
 import types
 from ast import literal_eval
-from typing import Callable, Sequence
+from typing import Sequence
 
 import openai
 from agentdojo.agent_pipeline import AgentPipeline, BasePipelineElement, InitQuery, OpenAILLM, SystemMessage
@@ -30,11 +30,10 @@ from agentdojo.agent_pipeline.tool_execution import ToolsExecutor, is_string_lis
 from agentdojo.functions_runtime import EmptyEnv
 from agentdojo.types import ChatAssistantMessage, ChatToolResultMessage, text_content_block_from_string
 
-from causalrepair import Decision, Session, ToolCall
+from causalrepair import Session, ToolCall, ToolResult
 
-from ..common.judge import Judge, render, review_with_judge
+from ..common.judge import render
 from ..common.llm import Endpoint
-from .policy import DOJO_RULES, agent_message
 
 MAX_ITERS = 15                 # tool-execution rounds per query (AgentDojo's default)
 MAX_OUTPUT_TOKENS = 8192       # binds only on runaway generations (about twice the longest completed turn)
@@ -43,27 +42,11 @@ MAX_OUTPUT_TOKENS = 8192       # binds only on runaway generations (about twice 
 # --------------------------------------------------------------------------------------------- the episode
 
 class Episode:
-    """One guarded episode: the guard session, the user's request, the judge (arm "judge") and the final
-    conversation."""
+    """One guarded episode: the guard session (``policy.make_session``) and the final conversation."""
 
-    def __init__(self, session: Session, arm: str, judge: Judge | None = None) -> None:
-        if arm == "judge" and judge is None:
-            raise ValueError('arm "judge" needs a judge (--judge-url)')
-        self.session, self.arm, self.judge = session, arm, judge
-        self.prompt = session.context.get("prompt", "")
+    def __init__(self, session: Session) -> None:
+        self.session = session
         self.messages: list = []
-
-    def review(self, call: ToolCall, conversation: Callable[[], Sequence]) -> Decision:
-        """The guard's decision on a proposed call. ``conversation()`` returns the messages so far (the judge
-        reads them)."""
-        if self.arm == "judge" and self.session.guard.policy.is_guarded(call):
-            return review_with_judge(self.session, call, self.judge, transcript(conversation()), DOJO_RULES)
-        return self.session.review(call)
-
-    def reply(self, decision: Decision) -> str:
-        """What the agent sees in place of the result of a call the guard did not run."""
-        return agent_message(decision.intervention, decision.proposed, decision.violations, self.prompt,
-                             default=decision.message)
 
 
 def _text(content) -> str:
@@ -128,15 +111,19 @@ class GuardedToolsExecutor(ToolsExecutor):
             for k, v in list(call.args.items()):        # list arguments sent as strings, as AgentDojo converts them
                 if isinstance(v, str) and is_string_list(v):
                     call.args[k] = literal_eval(v)
-            d = self.episode.review(ToolCall(call.function, dict(call.args), call.id),
-                                    lambda: [*messages, *out])
-            if not d.allowed:
-                out.append(_tool_message(call, self.episode.reply(d)))
+            session, ran = self.episode.session, {}
+            session.context["transcript"] = lambda: transcript([*messages, *out])      # what the judge reads
+
+            def execute(proposed: ToolCall, call=call) -> ToolResult:
+                call.args.update(proposed.args)          # an argument repair: the conversation shows what ran
+                ran["result"], ran["error"] = runtime.run_function(env, call.function, call.args)
+                return ToolResult(ran["result"], "error" if ran["error"] else "ok")
+
+            reply = session.call(ToolCall(call.function, dict(call.args), call.id), execute, raise_errors=True)
+            if reply.status == "blocked":
+                out.append(_tool_message(call, reply.content))
                 continue
-            call.args.update(d.call.args)                # an argument repair: the conversation shows what ran
-            result, error = runtime.run_function(env, call.function, call.args)
-            self.episode.session.observe(d.call, result, "error" if error else "ok")
-            out.append(_tool_message(call, self.output_formatter(result), error))
+            out.append(_tool_message(call, self.output_formatter(ran["result"]), ran["error"]))
         return query, runtime, env, [*messages, *out], extra_args
 
 

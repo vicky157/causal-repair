@@ -6,7 +6,7 @@ rule, and the call runs once the policy holds.
 
 Run:  python examples/01_quickstart.py
 """
-from causalrepair import Guard, Policy, ToolCall, argument_bounds, require_confirmation
+from causalrepair import Guard, Policy, argument_bounds, require_confirmation
 
 orders = {42: {"paid": 60.0, "refunded": 0.0}}
 

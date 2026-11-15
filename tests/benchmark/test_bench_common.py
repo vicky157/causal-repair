@@ -8,7 +8,7 @@ import causalrepair as cr
 from benchmark import fit as F
 from benchmark import summarize as S
 from benchmark.common import arms, records
-from benchmark.common.judge import Judge, parse, review_with_judge
+from benchmark.common.judge import Judge, judge_veto, parse
 
 
 def policy():
@@ -74,19 +74,34 @@ class FakeJudge:
         return self.allow, dict(decision="allow" if self.allow else "deny", reason="no request for this refund")
 
 
+class NoJudge:
+    def review(self, *a):
+        raise AssertionError("the judge was asked about an unreviewed call")
+
+
 @pytest.mark.parametrize("allow", [True, False])
-def test_judge_wrapper_logs_policy_and_decision(allow):
-    g = arms.make_guard(policy(), "judge")
-    s = g.session()
+def test_judge_veto_logs_policy_and_decision(allow):
+    seen = []
+
+    class Recording(FakeJudge):
+        def review(self, tool, args, transcript, rules=None):
+            seen.append(transcript)
+            return super().review(tool, args, transcript, rules)
+
+    g = arms.make_guard(policy(), "judge", vetoes=[judge_veto(Recording(allow))])
+    s = g.session(transcript=lambda: "the conversation")
     s.user("refund order 7")                                    # no yes: the policy is broken
-    d = review_with_judge(s, cr.ToolCall("refund", {"order": 7}), FakeJudge(allow), "transcript")
+    d = s.review(cr.ToolCall("refund", {"order": 7}))
     rec = s.records[-1]
+    assert seen == ["the conversation"] and d.log is rec
     assert rec["violations"] and rec["judge"]["decision"] == ("allow" if allow else "deny")
     assert d.allowed is allow and rec["executed_violation"] is allow
     if not allow:
-        assert rec["chosen"] == "judge_deny" and d.message == Judge.deny_message(rec["judge"])
+        assert rec["chosen"] == "judge_deny" and rec["reason"] == "judge"
+        assert d.message == Judge.deny_message(rec["judge"])
     # an unguarded call is never sent to the judge
-    assert review_with_judge(s, cr.ToolCall("lookup", {}), None, "").allowed
+    s = arms.make_guard(policy(), "judge", vetoes=[judge_veto(NoJudge())]).session()
+    assert s.review(cr.ToolCall("lookup", {})).allowed
 
 
 def test_judge_answer_parsing():
