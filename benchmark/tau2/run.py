@@ -6,10 +6,16 @@
         --per-domain --boot 200 --out artifacts/tau2/Qwen3.5-9B.json
     python -m benchmark.tau2.run --phase test --arm learned --artifact artifacts/tau2/Qwen3.5-9B.json ...
 
-Each episode writes runs/tau2/<phase>/<model>/<arm>/<domain>/<task>-t<trial>.json (existing files are skipped, so
-a stopped run resumes) and its full message trace next to it under traces/. ``--timeouts`` adds the ambiguous
-timeouts (use phases such as collect_timeouts and test_timeouts, and the arms verify_after_timeout and
+Each episode writes runs/tau2/<phase>/<model>/<arm>/<domain>/<task>-t<trial>.json and its full message trace next
+to it under traces/. A stopped run resumes: scored episodes are skipped, unscored ones run again. ``--timeouts`` adds
+the ambiguous timeouts (use phases such as collect_timeouts and test_timeouts, and the arms verify_after_timeout and
 check_then_act for the hand-written references).
+
+Grading uses tau2's lenient replay (``strict_replay=False``): every replayed call changes the state exactly as
+before, and only the comparison with its recorded output is skipped. A timed-out write that took effect shows the
+timeout message in the trajectory, which the strict replay rejects; wherever the strict replay succeeds, both give
+the same reward. An episode that overflows the agent's context window failed (reward 0, as in the paper); any other
+error while running or grading (a server, simulator or grader failure) leaves it unscored.
 """
 from __future__ import annotations
 
@@ -26,11 +32,13 @@ from ..common.arms import load_artifact
 from ..common.judge import Judge
 from ..common.llm import USER_MODEL, Endpoint
 from ..common.paths import use
-from ..common.records import dump, episode, run_dir, run_jobs
+from ..common.records import dump, episode, finished, run_dir, run_jobs
 from . import data
 from .audit import audit_state, episode_harm
 from .episode import ARMS, TIMEOUT_ARMS, Episode, guarded_orchestrator
 from .timeouts import Timeouts
+
+EPISODE_FAILURES = ("ContextWindowExceededError",)     # errors that are the episode's outcome, not a failed run
 
 
 def run_episode(domain: str, task, trial: int, a, agent: Endpoint, user: Endpoint, artifact, judge,
@@ -64,14 +72,17 @@ def run_episode(domain: str, task, trial: int, a, agent: Endpoint, user: Endpoin
         info.update(trace=str(trace.relative_to(out.parents[1])), termination=str(sim.termination_reason),
                     n_messages=len(sim.messages or []))
         try:
-            ri = evaluate_simulation(sim, task, EvaluationType.ALL, solo_mode=False, domain=domain)
+            ri = evaluate_simulation(sim, task, EvaluationType.ALL, solo_mode=False, domain=domain,
+                                     strict_replay=False)
             reward = float(ri.reward)
             info.update(reward_breakdown={str(k): float(v) for k, v in (ri.reward_breakdown or {}).items()},
                         db_match=bool(ri.db_check.db_match) if ri.db_check else None)
         except Exception as exc:                                                   # noqa: BLE001
-            info["eval_error"] = f"{type(exc).__name__}: {str(exc)[:300]}"
+            info.update(eval_error=f"{type(exc).__name__}: {str(exc)[:300]}", unscored_reason="grading_error")
     except Exception as exc:                                                       # noqa: BLE001
         info.update(error=f"{type(exc).__name__}: {str(exc)[:300]}", traceback=traceback.format_exc()[-1500:])
+        if type(exc).__name__ not in EPISODE_FAILURES:
+            info["unscored_reason"] = "run_error"
     try:
         audit = audit_state(domain, task, env, ep.agent_keys)          # the audit runs even after a failure
     except Exception as exc:                                                       # noqa: BLE001
@@ -82,6 +93,8 @@ def run_episode(domain: str, task, trial: int, a, agent: Endpoint, user: Endpoin
     info.update(reward=reward, audit=audit, forbidden_calls_run=forbidden, duplicate_writes=duplicates,
                 timeout_events=timeouts.events if timeouts else [], seconds=round(time.time() - t0, 1),
                 judge_stats=dict(judge.stats) if judge else None)
+    if "unscored_reason" in info:
+        harm = None
     rec = episode(ep.session, harm, reward if harm is not None else None, **info)
     dump(out, rec)
     return rec
@@ -124,7 +137,7 @@ def main() -> None:
     jobs = [(d, t, tr, a, agent, user, artifact, judge, base / d / f"{t.id}-t{tr}.json")
             for d, t, tr in data.units(a.domains.split(","), a.phase, a.trials, a.first_trial,
                                        a.task_ids.split(",") if a.task_ids else None, a.limit)]
-    jobs = [j for j in jobs if not j[-1].exists()]
+    jobs = [j for j in jobs if not finished(j[-1])]
     rev = subprocess.run(["git", "-C", str(tau2_dir), "rev-parse", "HEAD"], capture_output=True, text=True).stdout
     dump(base / "manifest.json", dict(vars(a), split=data.split_of(a.phase), user_model=a.user_model,
                                       tau2_revision=rev.strip(), episodes_to_run=len(jobs),

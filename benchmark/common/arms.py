@@ -16,13 +16,18 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from causalrepair import Artifact, Guard, Policy
+from causalrepair import Artifact, Decision, Guard, Policy, Session
 
 ARMS = ("off", "block", "feedback", "nearest", "collect", "learned", "matched", "judge")
 RESEARCH_NAMES = {"unguarded": "off", "generic_block": "block", "rule_feedback": "feedback",
                   "nearest_repair": "nearest", "randomized": "collect", "causal": "learned",
                   "causal_matched": "matched", "llm_judge": "judge"}
 NEEDS_ARTIFACT = {"learned", "matched"}
+
+
+def research_name(arm: str) -> str:
+    """The paper's name of an arm (it seeds the randomization, so a collection run draws the paper's choices)."""
+    return {v: k for k, v in RESEARCH_NAMES.items()}.get(arm, arm)
 
 
 def load_artifact(artifact: Artifact | str | Path | None) -> Artifact | None:
@@ -43,3 +48,12 @@ def make_guard(policy: Policy, arm: str, *, artifact: Artifact | str | Path | No
         return Guard(policy, "learned", artifact=load_artifact(artifact),
                      rule="matched" if arm == "matched" else "risk", **kw)
     return Guard(policy, arm, **kw)
+
+
+def override(session: Session, d: Decision, name: str, message: str, reason: str | None = None) -> Decision:
+    """Replace the session's latest decision with an intervention decided outside the guard that does not run the
+    call (the judge's denial, a hand-written reference's block), in the decision and in its log record."""
+    d.intervention, d.allowed, d.call, d.message = name, False, d.proposed, message
+    session.records[-1].update(chosen=name, executed=False, executed_args=None, executed_violation=False,
+                               reason=reason or name)
+    return d

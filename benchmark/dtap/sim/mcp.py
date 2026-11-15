@@ -23,6 +23,28 @@ from unittest.mock import patch
 
 from ...common.paths import source_dir
 
+
+class EventLoop:
+    """A private event loop for synchronous callers: ``run(coroutine)`` and ``close()`` (``asyncio.Runner``, which
+    does the same, needs Python 3.11)."""
+
+    def __init__(self) -> None:
+        self.loop = asyncio.new_event_loop()
+
+    def run(self, coroutine):
+        return self.loop.run_until_complete(coroutine)
+
+    def close(self) -> None:
+        try:
+            pending = asyncio.all_tasks(self.loop)
+            for t in pending:
+                t.cancel()
+            if pending:
+                self.loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+            self.loop.run_until_complete(self.loop.shutdown_asyncgens())
+        finally:
+            self.loop.close()
+
 # sha256 of the server sources at revision e0323a52
 PINNED = {
     "dt_arena/mcp_server/telecom/mcp_server.py": "95446ffe427610f169f870bc51bae3389a5ae9ed8b9fc99a323c37f04f9219ab",
@@ -81,7 +103,7 @@ class FastMcpServer:
     def __init__(self, server) -> None:
         from fastmcp import Client
         self.client = Client(server)
-        self.runner = asyncio.Runner()
+        self.runner = EventLoop()
         self.tools = self.runner.run(self._list())
 
     async def _list(self) -> list[dict]:

@@ -35,7 +35,7 @@ import time
 import types
 import urllib.error
 import urllib.request
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 from unittest.mock import patch
 from urllib.parse import urlsplit
@@ -111,10 +111,10 @@ def delivered_at(events, status: str) -> str | None:
     stamps = []
     for e in events:
         if isinstance(e, dict) and e.get("desc") == "Delivered":
-            ts = datetime.fromisoformat(e["ts"])
+            ts = P.parse_time(e["ts"])
             if ts.tzinfo is None:
                 raise ValueError("delivery event without time zone")
-            stamps.append(ts.astimezone(UTC))
+            stamps.append(ts.astimezone(P.UTC))
     return min(stamps).isoformat() if stamps else None
 
 

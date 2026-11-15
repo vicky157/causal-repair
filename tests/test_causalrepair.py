@@ -221,3 +221,62 @@ def test_a_rule_can_report_several_violations():
     vs = policy.check(cr.ToolCall("book", {"passengers": 6, "bags": -1}), cr.Trace())
     assert [(v.rule, v.category) for v in vs] == [("booking_rules", "eligibility"), ("bags", "argument")]
     assert policy.check(cr.ToolCall("book", {"passengers": 2}), cr.Trace()) == []
+
+
+def test_every_mode_respects_options():
+    """A mode whose usual choice is left out of ``options`` gives rule feedback, or else denies."""
+    call = cr.ToolCall("refund", {"order_id": 1, "amount": 500})
+    for mode, options, expect in [("block", ["execute", "rule_feedback"], "rule_feedback"),
+                                  ("feedback", ["execute", "generic_deny"], "generic_deny"),
+                                  ("nearest", ["execute", "generic_deny"], "generic_deny")]:
+        s = cr.Guard(shop_policy(), mode=mode, options=options).session()
+        assert s.review(call).intervention == expect, mode
+    art = cr.Artifact(meta={"limit": 0.1})                    # no estimates: every stratum falls back to nearest
+    policy = cr.Policy(guarded={"send"}).add(cr.require_confirmation())
+    g = cr.Guard(policy, mode="learned", artifact=art, verify=lambda call, s: "{}",
+                 options=["execute", "verify_first", "rule_feedback"])
+    d = g.session().review(cr.ToolCall("send", {"to": "a"}))
+    assert d.intervention == "rule_feedback" and "confirm_first" not in d.menu
+
+
+def test_once_names_are_checked():
+    art = cr.Artifact(meta={"limit": 0.1, "once": "confirm_first,verify_first"})
+    assert cr.Guard(cr.Policy(), mode="learned", artifact=art).once == {"confirm_first", "verify_first"}
+    assert cr.Guard(cr.Policy(), once="verify_first").once == {"verify_first"}
+    with pytest.raises(ValueError):
+        cr.Guard(cr.Policy(), once=["verify_frist"])
+
+
+class ReplacingPolicy(cr.Policy):
+    """Repairs are complete argument sets: a market order drops its limit price."""
+
+    def repair(self, call, violations):
+        return None if any(v.repair is None for v in violations) else dict(violations[0].repair)
+
+
+def test_policy_repair_can_replace_the_arguments():
+    policy = ReplacingPolicy(guarded={"trade"})
+
+    @policy.rule(tools={"trade"}, category="argument")
+    def no_limit_on_market(call, trace):
+        if call.args.get("type") == "market" and "limit_price" in call.args:
+            args = {k: v for k, v in call.args.items() if k != "limit_price"}
+            return cr.Violation("no_limit_on_market", "a market order has no limit price.", "argument", repair=args)
+
+    s = cr.Guard(policy, mode="nearest").session()
+    d = s.review(cr.ToolCall("trade", {"symbol": "X", "type": "market", "limit_price": 5}))
+    assert d.intervention == "arg_repair" and d.call.args == {"symbol": "X", "type": "market"}
+    assert s.records[-1]["executed_args"] == {"symbol": "X", "type": "market"}
+
+
+def test_recheck_of_repairs_can_be_turned_off():
+    def policy(recheck):
+        p = cr.Policy(guarded={"refund"}, recheck_repairs=recheck)
+        p.add(cr.argument_bounds("refund", "amount", high=100, clip=True))
+        p.add(cr.Rule("manager", lambda call, trace: "a $100 refund needs a manager." if call.args["amount"] == 100
+                      else None, frozenset({"refund"}), "other"))       # only the repaired call breaks this
+        return p
+    call = cr.ToolCall("refund", {"amount": 150})
+    assert cr.Guard(policy(True), mode="nearest").session().review(call).intervention == "rule_feedback"
+    d = cr.Guard(policy(False), mode="nearest").session().review(call)
+    assert d.intervention == "arg_repair" and d.call.args == {"amount": 100}

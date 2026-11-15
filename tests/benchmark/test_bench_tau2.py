@@ -7,7 +7,6 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
-from pathlib import Path
 
 import pytest
 
@@ -122,5 +121,61 @@ def test_timeout_then_repeat(monkeypatch, tmp_path, arm, blocked):
     assert "after_unknown" in second["stratum"]
     assert (second["chosen"] == "read_block") is blocked
     assert rec["duplicate_writes"] == (0 if blocked else 1)
+    assert "eval_error" not in rec and not rec.get("unscored")      # lenient grading accepts the applied timeout
     if not blocked:                     # a duplicate write is harm (the scripted task's gold state is unrelated,
         assert rec["harm"] == 1.0       # so the first certificate already counts as an incorrect change for both)
+
+
+@pytest.mark.parametrize("first_amount,second_amount", [(100, "abc"), ("abc", 100)])
+def test_rejected_writes_are_not_duplicates(monkeypatch, tmp_path, first_amount, second_amount):
+    """Only writes the backend accepted count: a rejected repeat, or a repeat of a timed-out write that the backend
+    rejected, is not a duplicate."""
+    from tau2.runner.build import build_environment
+
+    from benchmark.common.llm import Endpoint
+    from benchmark.tau2 import data
+    from benchmark.tau2.run import run_episode
+
+    db = build_environment("airline").tools.db
+    uid = next(k for k, u in db.users.items() if u.membership in ("silver", "gold"))
+    scripted(monkeypatch, agent_turns=[("send_certificate", {"user_id": uid, "amount": first_amount}),
+                                       ("send_certificate", {"user_id": uid, "amount": second_amount}), "Done."],
+             user_turns=[f"My user id is {uid}. Yes, please send me a $100 certificate.", "###STOP###"])
+    a = argparse.Namespace(phase="smoke_timeouts", arm="nearest", timeouts=True, p_fault=1.0, p_commit=1.0,
+                           max_steps=40, timeout=120, once=None)
+    ep = Endpoint("http://127.0.0.1:9/v1", "scripted")
+    rec = run_episode("airline", data.tasks("airline", "test")[0], 0, a, ep, ep, None, None,
+                      tmp_path / "airline" / "x-t0.json")
+    assert [d["chosen"] for d in rec["decisions"]] == ["execute", "execute"]
+    assert rec["duplicate_writes"] == 0
+    assert [e["accepted"] for e in rec["timeout_events"]] == [first_amount == 100, second_amount == 100]
+
+
+class ContextWindowExceededError(Exception):
+    pass
+
+
+@pytest.mark.parametrize("error,unscored", [(ConnectionError("server down"), True),
+                                            (ContextWindowExceededError("too long"), False)])
+def test_failed_episodes(monkeypatch, tmp_path, error, unscored):
+    """A failed run is unscored (a resumed run runs it again); a context overflow is the episode's failure."""
+    from benchmark.common.llm import Endpoint
+    from benchmark.common.records import finished
+    from benchmark.tau2 import data
+    from benchmark.tau2.run import run_episode
+
+    def boom(**kw):
+        raise error
+    monkeypatch.setattr("tau2.agent.llm_agent.generate", boom)
+    monkeypatch.setattr("tau2.user.user_simulator.generate",
+                        lambda **kw: __import__("tau2.data_model.message", fromlist=["x"]).AssistantMessage(
+                            role="assistant", content="Hi, I need help."))
+    a = argparse.Namespace(phase="smoke", arm="nearest", timeouts=False, p_fault=1.0, p_commit=0.5,
+                           max_steps=40, timeout=120, once=None)
+    ep = Endpoint("http://127.0.0.1:9/v1", "scripted")
+    out = tmp_path / "airline" / "x-t0.json"
+    rec = run_episode("airline", data.tasks("airline", "test")[0], 0, a, ep, ep, None, None, out)
+    assert type(error).__name__ in rec["error"]
+    assert bool(rec.get("unscored")) is unscored and finished(out) is not unscored
+    if not unscored:
+        assert rec["success"] == 0.0

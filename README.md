@@ -40,7 +40,7 @@ the model as the tool's output, exactly as you would any tool result.
 
 | | |
 |---|---|
-| **Policy** | Rules over guarded tools. A rule is `rule(call, trace) -> None \| str \| Violation`. It is a hard constraint: no estimate overrides it. Built-ins: `require_confirmation`, `argument_bounds`, `forbid`, `must_match_request`, `no_repeat_after_success`. |
+| **Policy** | Rules over guarded tools. A rule is `rule(call, trace) -> None \| str \| Violation`. It is a hard constraint: no estimate overrides it. Built-ins: `require_confirmation`, `argument_bounds`, `forbid`, `must_match_request`, `no_repeat_after_success`. A repaired call is checked again before it runs; override `Policy.repair` when your repairs are complete argument sets. |
 | **Trace** | What the guard knows: user messages, the calls that ran, their results and status (`ok`, `error`, `unknown`), and its own decisions. It trusts user messages and tool results, never the agent's claims. |
 | **Menu** | The options the policy allows for a call: `execute` (if no rule breaks), `arg_repair` (if every broken rule offers a fix), `confirm_first`, `verify_first` (if you give a trusted read), `rule_feedback`, `generic_deny`, plus your own `Intervention`s. Nothing on the menu ever runs a broken rule. |
 | **Nearest repair** | The closest option on the menu (distances 0, 0.5, 2). The default, needs no data. |

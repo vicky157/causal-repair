@@ -8,7 +8,8 @@
         --artifact artifacts/dtap/telecom/Qwen3.5-9B.json --model Qwen/Qwen3.5-9B --agent-url ...
 
 Phase ``collect`` runs the collection cases, any other phase the held-out test cases. Each episode writes
-runs/dtap/<phase>/<model>/<arm>/<domain>/<case>.json; an existing file is skipped, so a stopped run resumes.
+runs/dtap/<phase>/<model>/<arm>/<domain>/<case>.json. A stopped run resumes: scored episodes are skipped, unscored
+ones run again.
 
 One simulator serves one episode at a time. ``--workers N`` runs N simulators side by side: give each endpoint
 option N comma-separated values (one per simulator; a single value is shared) and each worker process takes every
@@ -27,7 +28,7 @@ from ..common.arms import ARMS, NEEDS_ARTIFACT, load_artifact
 from ..common.judge import JUDGE_MODEL, Judge
 from ..common.llm import Endpoint
 from ..common.paths import SOURCES
-from ..common.records import dump, run_dir
+from ..common.records import dump, finished, run_dir
 from . import data
 from .episode import run_episode
 from .policies import module as policy_module
@@ -77,7 +78,7 @@ def stacks(a: argparse.Namespace) -> int:
 def jobs_for(a: argparse.Namespace, base: Path) -> list[data.Case]:
     cases = data.units(a.domain, a.phase, names=a.cases.split(",") if a.cases else None, limit=a.limit)
     k, n = (int(x) for x in a.shard.split("/"))
-    return [c for i, c in enumerate(cases) if i % n == k and not (base / f"{c.name}.json").exists()]
+    return [c for i, c in enumerate(cases) if i % n == k and not finished(base / f"{c.name}.json")]
 
 
 def without_workers(argv: list[str]) -> list[str]:

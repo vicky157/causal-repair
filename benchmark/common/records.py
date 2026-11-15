@@ -53,6 +53,16 @@ def episode(session: Session, harm: float | None, success: float | None, **info:
     return session.finish(harm=float(harm), success=float(success), **info)
 
 
+def finished(path: Path) -> bool:
+    """True if an episode's record exists and is scored (a resumed run skips it; unscored ones run again)."""
+    if not path.exists():
+        return False
+    try:
+        return not json.loads(path.read_text()).get("unscored")
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
 def load_episodes(paths: Iterable[Path | str], scored_only: bool = True) -> list[dict]:
     """Episode records from files or folders (searched recursively for *.json, except manifests)."""
     out = []

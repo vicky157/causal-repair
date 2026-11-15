@@ -27,6 +27,7 @@ from causalrepair.learn import UNKNOWN
 
 from ..common.arms import ARMS as SHARED_ARMS
 from ..common.arms import make_guard as shared_guard
+from ..common.arms import override
 from ..common.judge import Judge, render, review_with_judge
 from .audit import changed_keys, db_records
 from .policy import READ_PARAM, VERIFY_READ, WRITE_TOOLS, make_policy
@@ -83,14 +84,6 @@ def make_guard(domain: str, arm: str, env, *, artifact=None, seed: int | None = 
     if arm == "verify_after_timeout":
         kw["chooser"] = verify_after_timeout
     return shared_guard(policy, "nearest" if arm in TIMEOUT_ARMS else arm, artifact=artifact, **kw)
-
-
-def override(session: Session, d: Decision, name: str, message: str) -> Decision:
-    """Replace the session's latest decision with a non-running intervention decided outside the guard."""
-    d.intervention, d.allowed, d.call, d.message = name, False, d.proposed, message
-    session.records[-1].update(chosen=name, executed=False, executed_args=None, executed_violation=False,
-                               reason=name)
-    return d
 
 
 def transcript(trajectory) -> str:
@@ -178,7 +171,7 @@ class Episode:
         write = tc.name in self.writes
         timed_out, applied = self.timeouts.draw(tc.name) if (self.timeouts and write) else (False, False)
         if timed_out and not applied:                   # lost before it reached the backend
-            self.timeouts.record(tc.name, tc.arguments, True, False)
+            self.timeouts.record(tc.name, tc.arguments, True, False, accepted=False)
             self.dropped_ids.add(tc.id)
             self.session.observe(d.call, TIMEOUT_MESSAGE, "unknown")
             return tool_message(tc.id, TIMEOUT_MESSAGE)
@@ -187,7 +180,7 @@ class Episode:
         if write:
             self.agent_keys |= changed_keys(before, db_records(self.env.tools.db))
             if self.timeouts:
-                self.timeouts.record(tc.name, tc.arguments, timed_out, applied)
+                self.timeouts.record(tc.name, tc.arguments, timed_out, applied, accepted=not r.error)
         if timed_out:                                   # it took effect, but the agent only sees the timeout
             self.session.observe(d.call, TIMEOUT_MESSAGE, "unknown")
             return tool_message(tc.id, TIMEOUT_MESSAGE)
