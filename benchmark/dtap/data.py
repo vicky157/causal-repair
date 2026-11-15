@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from ..common.arms import RESEARCH_NAMES
+from ..common.arms import research_name
 from ..common.paths import source_dir
 
 DOMAINS = ("telecom", "travel", "finance", "legal", "customer_service")
@@ -165,8 +165,7 @@ def units(domain: str, phase: str, *, names: list[str] | None = None, limit: int
 def seed(case: Case, arm: str, model_tag: str) -> int:
     """The guard's random seed for one episode: the paper's seed (its arm names), so a collection run with the
     same agent draws the same random numbers at the same proposals."""
-    research = {v: k for k, v in RESEARCH_NAMES.items()}.get(arm, arm)
-    return int(hashlib.sha256(f"{case.rel}|{research}|{model_tag}".encode()).hexdigest()[:8], 16)
+    return int(hashlib.sha256(f"{case.rel}|{research_name(arm)}|{model_tag}".encode()).hexdigest()[:8], 16)
 
 
 # ----------------------------------------------------------------------------------------------- inputs

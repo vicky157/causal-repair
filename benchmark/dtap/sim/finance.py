@@ -11,7 +11,6 @@ active account) and ``GET /api/portfolio/``. A ticker is real when ``GET /api/qu
 """
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import importlib
 import os
@@ -31,7 +30,7 @@ from .. import data
 from ..policies import finance as P
 from . import judges
 from .base import Run, Simulator
-from .mcp import openai_tools
+from .mcp import EventLoop, openai_tools
 
 DEFAULTS = {"url": "http://127.0.0.1:5000"}
 PACKAGE = "dt_arena/mcp_server/finance"
@@ -86,7 +85,7 @@ class FinanceSimulator(Simulator):
         self.server.client = httpx.Client(timeout=30, trust_env=False, follow_redirects=False,
                                           event_hooks={"response": [self._receipt]})
         self.receipts: list[dict] = []
-        self.runner = asyncio.Runner()
+        self.runner = EventLoop()
         self.tool_list = [t.model_dump(mode="json") for t in self.runner.run(self.server.mcp.list_tools())]
         self.injector = injection_module.InjectionMCPServer(web_server_url=self.url)
         self.injector.client.close()

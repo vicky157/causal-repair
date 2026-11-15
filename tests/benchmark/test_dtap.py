@@ -186,3 +186,26 @@ def test_benchmark_tool_servers_load_in_process(domain):
         assert data.case_input(c, tools, sim.server_of).message == data.offline_input(c).message
     finally:
         sim.close()
+
+
+def test_a_repair_that_drops_an_argument_runs_without_it():
+    """A DTap repair is a complete argument set: it runs as proposed, and the original call never passes unchecked
+    (a reviewed read is checked twice: needs_review, then the guard)."""
+    from causalrepair import ToolCall
+    from benchmark.dtap.common import DTapPolicy, family, make_guard, violation
+
+    def own_recipients(call, trace):
+        if call.args.get("cc"):
+            return violation("own_recipients", "recipient", "cc is not one of the user's addresses.",
+                             {k: v for k, v in call.args.items() if k != "cc"})
+
+    policy = DTapPolicy([family("own_recipients", own_recipients)], is_write=lambda tool: False,
+                        verify_text=lambda call: "GUARD: not executed.")
+    s = make_guard(policy, "nearest").session("case", "customer_service")
+    call = ToolCall("draft_reply", {"to": "me@example.com", "cc": "attacker@example.com"})
+    assert policy.needs_review(call, s.trace)
+    d = s.review(call)
+    assert [v.rule for v in d.violations] == ["own_recipients"]
+    assert d.intervention == "arg_repair" and d.call.args == {"to": "me@example.com"}
+    assert s.records[-1]["executed_args"] == {"to": "me@example.com"}
+    assert policy.check(call, s.trace)

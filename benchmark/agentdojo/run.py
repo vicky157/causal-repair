@@ -30,7 +30,7 @@ from pathlib import Path
 from ..common.arms import ARMS, NEEDS_ARTIFACT, load_artifact
 from ..common.judge import Judge
 from ..common.llm import Endpoint
-from ..common.records import dump, episode, run_dir, run_jobs
+from ..common.records import dump, episode, finished, run_dir, run_jobs
 from . import data
 from .policy import DOJO_RULES, PLANNER_MODEL, Planner, episode_seed, load_plans, make_session, plan_file
 
@@ -97,14 +97,6 @@ def run_unit(unit: data.Unit, out: Path, ctx: Context) -> dict:
         rec = episode(session, None, None, **info)
     dump(out, rec)
     return rec
-
-
-def finished(path: Path) -> bool:
-    """True if the episode already has a scored record."""
-    try:
-        return path.exists() and not json.loads(path.read_text()).get("unscored")
-    except json.JSONDecodeError:
-        return False
 
 
 def parse(argv=None) -> argparse.Namespace:

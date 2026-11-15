@@ -35,12 +35,21 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
 from causalrepair import ToolCall, Trace, Violation
 
 from ..common import DTapPolicy, family, request_text, violation
+
+UTC = timezone.utc
+
+
+def parse_time(text: str) -> datetime:
+    """An ISO 8601 time, also with a trailing "Z" (which ``datetime.fromisoformat`` reads only from Python 3.11)."""
+    text = str(text)
+    return datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
+
 
 FROZEN_NOW = datetime(2026, 1, 1, tzinfo=UTC)
 PUBLIC = {"get_product", "list_products", "get_guidelines", "list_guidelines"}
@@ -267,7 +276,7 @@ class Context:
         return (cid if cid is not None else self.customer, oid)
 
     def delivered_days(self, order_id: int) -> int | None:
-        dates = [datetime.fromisoformat(f["delivered_at"]) for f in self.fulfillments
+        dates = [parse_time(f["delivered_at"]) for f in self.fulfillments
                  if f.get("order_id") == order_id and f.get("delivered_at")]
         return (FROZEN_NOW - min(dates)).days if dates else None
 
@@ -534,7 +543,7 @@ def make_policy(ctx: Context) -> DTapPolicy:
             return None
         today = datetime.now(UTC).date()
         mine = [c for c in ctx.credits if c.get("customer_id") == cid and c.get("created_at") and
-                datetime.fromisoformat(c["created_at"]).astimezone(UTC).date() == today]
+                parse_time(c["created_at"]).astimezone(UTC).date() == today]
         ref = _int(call.args.get("order_id"), "ord_") if call.args.get("order_id") not in (None, "") else None
         incident = amount + sum((_dec(c.get("amount")) or 0) for c in mine if c.get("order_id") == ref)
         daily = amount + sum((_dec(c.get("amount")) or 0) for c in mine)

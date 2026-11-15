@@ -28,7 +28,7 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 import numpy as np
 
 from . import interventions as iv
-from .learn import RETRY, UNKNOWN, Artifact
+from .learn import RETRY, UNKNOWN, Artifact, default_nearest
 from .policy import Policy
 from .types import Decision, Event, ToolCall, Trace, Violation
 
@@ -58,10 +58,12 @@ class Guard:
     tool_class    ``tool_class(call) -> str | None``: an optional stratum field (for example "write")
     stratify      ``stratify(call, violations, session) -> str``: replaces the default stratum entirely
     once          interventions offered at most once per tool and episode in deployed modes (default: the
-                  artifact's own setting in mode "learned", else verify-first only)
+                  artifact's own setting in mode "learned", else verify-first only). Names, or one string of
+                  comma-separated names
     extra         custom :class:`~causalrepair.interventions.Intervention` objects
     options       the built-in interventions this guard may use (default: all six). It must keep "execute" and
-                  at least one of "rule_feedback" and "generic_deny"
+                  at least one of "rule_feedback" and "generic_deny". When a mode's usual choice is left out,
+                  the guard gives rule feedback instead, or else denies the call
     design        ``design(menu, violations) -> {intervention: probability}`` for mode "collect"
     is_unknown    ``is_unknown(exception_or_result) -> bool``: when a call's effect is unknown (default:
                   ``TimeoutError``). The next proposal of that tool sees "after_unknown" in its stratum.
@@ -88,10 +90,14 @@ class Guard:
         self.policy, self.mode, self.artifact, self.rule = policy, mode, artifact, rule
         self.verify, self.verify_source = verify, verify_source
         self.domain, self.tool_class, self.stratify = domain, tool_class, stratify
+        self.extra = {x.name: x for x in extra}
         if once is None:                               # a frozen guard keeps the limit it was fitted with
             once = artifact.meta.get("once", [iv.VERIFY]) if artifact is not None else [iv.VERIFY]
+        if isinstance(once, str):
+            once = [x.strip() for x in once.split(",") if x.strip()]
         self.once = frozenset(once)
-        self.extra = {x.name: x for x in extra}
+        if not self.once <= set(iv.ORDER) | set(self.extra):
+            raise ValueError(f"unknown interventions in once: {sorted(self.once - set(iv.ORDER) - set(self.extra))}")
         self.options = frozenset(options) if options is not None else None
         if self.options is not None:
             if not self.options <= set(iv.ORDER):
@@ -154,22 +160,26 @@ class Session:
             return d
         vs = g.policy.check(call, self.trace)
         vclass = iv.violation_class(vs)
-        full = iv.menu(call, vs, can_verify=g.verify is not None, extra=g.extra.values(), options=g.options)
+        fixed = g.policy.repair(call, vs) if vs else None
+        full = iv.menu(call, vs, can_verify=g.verify is not None, can_repair=fixed is not None,
+                       extra=g.extra.values(), options=g.options)
         used = {r["chosen"] for r in self.records if r["tool"] == call.name and r["chosen"] in g.once}
         target = [b for b in full if b not in used]
         stratum = self.stratum(call, vs)
-        nearest = iv.nearest_repair(target, vclass)
-        if nearest not in full:                       # a suggested intervention this guard does not offer
-            nearest = iv.FEEDBACK if iv.FEEDBACK in full else iv.DENY
+
+        def offered(b: str) -> str:                   # a choice this guard does not offer: feedback, else deny
+            return b if b in full else (iv.FEEDBACK if iv.FEEDBACK in full else iv.DENY)
+
+        nearest = offered(iv.nearest_repair(target, vclass))
         prop, reason = 1.0, g.mode
         if g.chooser is not None:
             b, reason = g.chooser(stratum, target, vs, self), "custom"
         elif g.mode == "off":
             b = iv.EXECUTE
         elif g.mode == "block":
-            b = iv.EXECUTE if not vs else iv.DENY
+            b = iv.EXECUTE if not vs else offered(iv.DENY)
         elif g.mode == "feedback":
-            b = iv.EXECUTE if not vs else iv.FEEDBACK
+            b = iv.EXECUTE if not vs else offered(iv.FEEDBACK)
         elif g.mode == "nearest":
             b = nearest
         elif g.mode == "collect":
@@ -178,14 +188,15 @@ class Session:
             b = keys[g.rng.choice(len(keys), p=np.array([probs[k] for k in keys]))]
             prop = probs[b]
         else:
-            b, reason = g.artifact.choose(stratum, target, g.rule)
+            b, reason = g.artifact.choose(stratum, target, g.rule,
+                                          nearest=lambda st, m: offered(default_nearest(st, m)))
         if b not in full and not (g.mode == "off" and b == iv.EXECUTE):
             raise ValueError(f"chooser picked {b!r}, which is not on the menu {full}")
         to_run = call
         if b == iv.ARG_REPAIR:                        # the repaired call must itself pass the policy
-            to_run = call.with_args(iv.repaired_args(vs, call.args))
-            if g.policy.check(to_run, self.trace):
-                b, to_run, reason = iv.FEEDBACK, call, "repair still breaks a rule"
+            to_run = call.with_args(fixed)
+            if g.policy.recheck_repairs and g.policy.check(to_run, self.trace):
+                b, to_run, reason = offered(iv.FEEDBACK), call, "repair still breaks a rule"
         allowed = b in iv.RUNS_CALL
         d = Decision(b, allowed, to_run, call, None if allowed else self._message(b, call, vs), vs, stratum, full,
                      nearest, prop, reason)

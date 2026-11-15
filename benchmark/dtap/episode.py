@@ -36,7 +36,7 @@ from ..common import records
 from ..common.judge import Judge, review_with_judge
 from ..common.llm import Endpoint
 from . import data
-from .common import agent_message, make_guard, run_args, skip, transcript
+from .common import agent_message, make_guard, skip, transcript
 from .policies import module as policy_module
 from .sim import Simulator
 
@@ -165,11 +165,10 @@ def dispatcher(run, policy, guard, session, arm: str, judge: Judge | None, messa
             d = review_with_judge(session, call, judge, transcript(messages()), policy.rules_text)
         else:
             d = session.review(call)
-        policy.settle()
         record = session.records[-1]
         if not d.allowed:
             return {"result": {"status": "blocked", "message": agent_message(d, policy)}, "guard": d.intervention}
-        ran = call.with_args(run_args(d, session))
+        ran = d.call                                  # the proposal, or the policy's repaired call
         out = run.execute(ran)
         session.observe(ran, out["result"])
         run.after(ran, out, record)

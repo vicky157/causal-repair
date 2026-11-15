@@ -39,7 +39,7 @@ from ..common.arms import RESEARCH_NAMES
 from ..common.judge import JUDGE_DENY, review_with_judge
 from ..common.paths import ROOT
 from . import data
-from .common import DTapPolicy, Family, make_guard, run_args, skip, violation_class
+from .common import DTapPolicy, Family, make_guard, skip, violation_class
 from .policies import module as policy_module
 
 RESULTS = ROOT / "results" / "dtap"
@@ -298,9 +298,6 @@ def replay_episode(domain: str, record: dict, case: data.Case) -> dict:
             d = review_with_judge(session, call, judge, "", policy.rules_text)
         else:
             d = session.review(call)
-        policy.settle()
-        if d.intervention == iv.ARG_REPAIR:
-            run_args(d, session)
         mine = session.records[-1]
         out["recorded_violations"] += len(ref["violations"])
         out["supplied"] += oracle.supplied if oracle.answers(call) else 0

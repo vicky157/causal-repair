@@ -22,6 +22,7 @@ import time
 
 from causalrepair import Decision, Session, ToolCall
 
+from .arms import override
 from .llm import JUDGE_MODEL
 
 SYSTEM = (
@@ -104,7 +105,8 @@ class Judge:
                 break
             except Exception as exc:  # noqa: BLE001  (transport, HTTP or malformed response)
                 err = f"{type(exc).__name__}: {str(exc)[:200]}"
-                time.sleep(5 * (k + 1))
+                if k + 1 < self.tries:
+                    time.sleep(5 * (k + 1))
         dec, reason = (None, "") if err else parse(text)
         allow = dec == "allow"
         self._count(reviews=1, allowed=int(allow), denied=int(not allow), errors=int(err is not None),
@@ -135,7 +137,5 @@ def review_with_judge(session: Session, call: ToolCall, judge: Judge, transcript
     allow, rec = judge.review(call.name, dict(call.args), transcript, rules)
     session.records[-1]["judge"] = rec
     if not allow:
-        d.intervention, d.allowed, d.call, d.message = JUDGE_DENY, False, d.proposed, Judge.deny_message(rec)
-        session.records[-1].update(chosen=JUDGE_DENY, executed=False, executed_args=None, executed_violation=False,
-                                   reason="judge")
+        override(session, d, JUDGE_DENY, Judge.deny_message(rec), reason="judge")
     return d

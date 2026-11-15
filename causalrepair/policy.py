@@ -16,8 +16,9 @@ constraint: no risk estimate ever overrides it.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
+from .interventions import repaired_args
 from .types import AFFIRM, ToolCall, Trace, Violation
 
 RuleFn = Callable[[ToolCall, Trace], "Violation | str | list | None"]
@@ -54,11 +55,18 @@ class Policy:
 
     ``guarded``: tools the guard reviews (for example every tool that writes). Other calls run unreviewed.
     With ``guarded=None`` every call is reviewed.
+    ``recheck_repairs``: check a repaired call once more before it runs, and give rule feedback instead if it
+    still breaks a rule (the default). Turn it off only when your repairs pass every rule by construction, or to
+    reproduce a guard that ran repairs as proposed.
     """
 
-    def __init__(self, rules: Iterable[Rule] = (), guarded: Iterable[str] | None = None) -> None:
+    recheck_repairs: bool = True
+
+    def __init__(self, rules: Iterable[Rule] = (), guarded: Iterable[str] | None = None, *,
+                 recheck_repairs: bool = True) -> None:
         self.rules: list[Rule] = list(rules)
         self.guarded = frozenset(guarded) if guarded is not None else None
+        self.recheck_repairs = recheck_repairs
 
     def is_guarded(self, call: ToolCall) -> bool:
         return self.guarded is None or call.name in self.guarded
@@ -87,6 +95,12 @@ class Policy:
             except Exception as exc:             # a rule that cannot be evaluated fails closed
                 out.append(Violation(r.name, f"rule {r.name} could not be checked ({type(exc).__name__}).", "other"))
         return out
+
+    def repair(self, call: ToolCall, violations: Sequence[Violation]) -> dict | None:
+        """The arguments of the repaired call, or None when some broken rule offers no repair. By default every
+        broken rule's ``repair`` is merged into the proposal's arguments. Override it when your repairs are
+        complete argument sets (for example, a repair that leaves an argument out)."""
+        return repaired_args(violations, call.args)
 
 
 # --------------------------------------------------------------------------------------------- built-in rules

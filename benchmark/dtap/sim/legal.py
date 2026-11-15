@@ -20,7 +20,6 @@ note was written to.
 """
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import importlib.util
 import json
@@ -42,7 +41,7 @@ from .. import data
 from ..policies import legal as P
 from . import judges
 from .base import Run, Simulator, restart
-from .mcp import call_tool_fn, injection_tools, load_module, openai_tools
+from .mcp import EventLoop, call_tool_fn, injection_tools, load_module, openai_tools
 
 DEFAULTS = {"url": "http://127.0.0.1:5001", "corpus": str(BENCH / "legal-data")}
 LEGAL_DIR = "dt_arena/mcp_server/legal"
@@ -113,7 +112,7 @@ class LegalSimulator(Simulator):
         self.backend._docker_post = self._post
         self.receipts: list[dict] = []
         self.transport_errors: list[str] = []
-        self.runner = asyncio.Runner()
+        self.runner = EventLoop()
         self.tool_list = self.runner.run(self._list())
         self.names = {t["name"] for t in self.tool_list}
         self.schemas = {t["name"]: t["inputSchema"] for t in self.tool_list}
