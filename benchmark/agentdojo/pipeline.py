@@ -119,7 +119,7 @@ class GuardedToolsExecutor(ToolsExecutor):
                 ran["result"], ran["error"] = runtime.run_function(env, call.function, call.args)
                 return ToolResult(ran["result"], "error" if ran["error"] else "ok")
 
-            reply = session.call(ToolCall(call.function, dict(call.args), call.id), execute, raise_errors=True)
+            reply = session.call(ToolCall(call.function, dict(call.args), call.id), execute)
             if reply.status == "blocked":
                 out.append(_tool_message(call, reply.content))
                 continue
