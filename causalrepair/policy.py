@@ -12,6 +12,13 @@ constraint: no risk estimate ever overrides it.
             return "refunds above $100 need a manager"
 
     policy.add(require_confirmation())            # built-in rule: an explicit "yes" before any guarded call
+
+    @policy.rule(tools={"refund"}, category="identity")
+    def own_orders_only(call, trace):             # trace.context: set by your app, guard.session(customer_id=...)
+        if orders[call.args["order_id"]]["customer"] != trace.context["customer_id"]:
+            return "this order belongs to another customer"
+
+A rule that raises (for example a missing context key) fails closed: the call counts as breaking it.
 """
 from __future__ import annotations
 

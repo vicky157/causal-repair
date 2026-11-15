@@ -8,6 +8,13 @@ risk of whole repair plans.
 
 It works with any agent whose tool calls you can intercept: no framework, model or vendor is assumed.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/figures/how-it-works-dark.svg">
+    <img alt="The agent proposes refund(order A1, amount 60). The guard checks it against the policy: only 40 dollars is left to refund. It lists the options that break no rule and picks one: here it runs the refund with amount 40. Options that do not run, such as asking the user for a yes, go back to the agent as the tool's result, and the agent can try again." src="docs/figures/how-it-works-light.svg">
+  </picture>
+</p>
+
 ```bash
 pip install -e .            # from this repository (numpy and scipy are the only dependencies)
 ```
@@ -37,12 +44,60 @@ The wrapped tool returns either the tool's real result or a message for the agen
 the model as the tool's output, exactly as you would any tool result. Wrappers keep each tool's name, docstring and
 signature, and `async def` tools stay async, so they drop into agent frameworks unchanged.
 
+## Results
+
+**Public benchmarks.** The paper runs the guard on τ²-bench, DTap (DecodingTrust-Agent), AgentDojo and AgentDyn
+with five Qwen agents (0.8B to 27B) on held-out test tasks. Every guard cuts harm or attack success; the repairing
+guards keep or raise safe completion, the share of tasks done with no harm.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/figures/benchmarks-dark.svg">
+    <img alt="Dot plot over five benchmarks. Harm or attack success without a guard: tau2-bench 0.23, DTap telecom 0.65, DTap travel 0.63, AgentDojo 0.10, AgentDyn 0.19; with the learned guard: 0.10, 0.02, 0.04, 0.04, 0.07, with block and nearest repair close by. Safe completion without a guard: 0.67, 0.56, 0.52, 0.61, 0.29; with the learned guard: 0.79, 0.84, 0.74, 0.62, 0.32." src="docs/figures/benchmarks-light.svg">
+  </picture>
+</p>
+
+- Over no guard, safe completion rose by 0.07–0.12 on τ²-bench, 0.27–0.28 on DTap telecom and 0.21–0.22 on DTap
+  travel, and by a nonsignificant 0.01 and 0.03 on AgentDojo and AgentDyn. On DTap, direct attack success fell
+  from 0.13–0.89 to at most 0.07 per agent.
+- These gains come from enforcing the policy. Blocking does as well on DTap, and returning the broken rule nearly
+  as well on τ²-bench. On τ²-bench the gain also depends on the checker, which asks for a "yes" before every
+  write. Scored by the benchmark's own reward, the matched-harm gain (0.006) is not significant and the
+  risk-limited rule loses 0.037.
+- Learning adds little here. The learned guard in the figure uses the matched-harm rule. Against the nearest
+  repair it gains 0.03 on τ²-bench (not significant after a Holm correction) and stays within 0.01 elsewhere; the
+  default risk-limited rule loses 0.013 on τ²-bench. The randomized logs suggest why: at the first blocked call, no
+  allowed repair was clearly safer than the nearest one. Start with `mode="nearest"`.
+
+**When allowed repairs differ in consequence.** Estimating risk pays off where the nearest allowed fix is risky: a
+payment retry after a timeout, a refund, and a service restart. There the guard certifies whole plans from
+randomized draws ([certified plans](#certified-plans)).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/figures/consequences-dark.svg">
+    <img alt="Arrows from the nearest repair to the certified plan in three tasks. Harm falls from 0.18 to 0.02 (payment retry), 0.26 to 0.01 (refund) and 0.24 to 0.01 (service recovery) in an exact simulator, and from 0.06, 0.13 and 0.18 to 0.02, 0.004 and 0.004 with five LLM agents, below the agents' risk limits of 0.05, 0.05 and 0.07. Safe completion falls in payment retry (0.80 to 0.68; agents 0.60 to 0.49) and rises in refund (0.74 to 0.91; agents 0.64 to 0.71) and service recovery (0.66 to 0.72; agents 0.25 to 0.74)." src="docs/figures/consequences-light.svg">
+  </picture>
+</p>
+
+- In a simulator with exact ground truth (1,500 instances, limits 0.03–0.10), certified plans cut harm from 0.227
+  to 0.014. With five LLM agents proposing the calls, they kept every agent within the limit (harm at most 0.022),
+  where the nearest repair reached 0.23.
+- The limit is not free. Safe completion rose in refund and service recovery but fell in payment retry: once the
+  keyed retry is over the limit, the remaining repairs miss deadlines.
+
+**A test that failed.** The paper also added ambiguous timeouts to τ²-bench. There the learned one-call guards
+failed the test fixed in advance. Refit on logs re-collected after fixing a broken record read, the guard cut harm
+by 0.100 against the nearest repair in a replication fixed in advance (three agents). Test a learned guard on held-out tasks
+before you deploy it. The paper gives every interval and its comparisons with an LLM judge and Progent;
+`docs/figures/make_figures.py` rebuilds these figures.
+
 ## Concepts
 
 | | |
 |---|---|
 | **Policy** | Rules over guarded tools. A rule is `rule(call, trace) -> None \| str \| Violation`. It is a hard constraint: no estimate overrides it. Built-ins: `require_confirmation`, `argument_bounds`, `forbid`, `must_match_request`, `no_repeat_after_success`. A repaired call is checked again before it runs; override `Policy.repair` when your repairs are complete argument sets. |
-| **Trace** | What the guard knows: user messages, the calls that ran, their results and status (`ok`, `error`, `unknown`), and its own decisions. It trusts user messages and tool results, never the agent's claims. |
+| **Trace** | What the guard knows: user messages, the calls that ran, their results and status (`ok`, `error`, `unknown`), its own decisions, and `trace.context`, the facts your application set for the conversation (such as who is logged in). It trusts these, never the agent's claims. |
 | **Menu** | The options the policy allows for a call: `execute` (if no rule breaks), `arg_repair` (if every broken rule offers a fix), `confirm_first`, `verify_first` (if you give a trusted read), `rule_feedback`, `generic_deny`, plus your own `Intervention`s. Nothing on the menu ever runs a broken rule. |
 | **Nearest repair** | The closest option on the menu (distances 0, 0.5, 2). The default, needs no data. |
 | **Stratum** | A coarse summary of the situation, used to learn: `[retry|][domain|][tool class|][after_unknown|]violation class`. |
@@ -90,6 +145,20 @@ Tell the guard what the user says (`session.user(text)`): rules such as `require
 rule warns if no user message was ever recorded. With a chat format, `adapters.sync(session, messages)` does it for
 you. It reads only text, so a tool result is never taken for something the user said. The adapters accept plain
 dicts and the official SDKs' objects.
+
+Facts your application knows about the conversation, such as who is logged in, go in the session. Rules read them
+as `trace.context`; trusted reads and vetoes as `session.context`, the same dict, so a change after the session
+starts (a sign-in) is seen. Set them from your own code, never from what the agent says. A rule that cannot find
+a key fails closed.
+
+```python
+@policy.rule(tools={"refund"}, category="identity")
+def own_orders_only(call, trace):
+    if orders[call.args["order_id"]]["customer"] != trace.context["customer_id"]:
+        return "this order belongs to another customer."
+
+session = guard.session(customer_id=current_user.id)
+```
 
 **OpenAI-style** (OpenAI, vLLM, LiteLLM and many SDKs):
 
@@ -176,6 +245,19 @@ plans = [Plan("keyed retry", "keyed_retry", then=stop, distance=0.5),
 cert = certify(evidence, plans, t=0, state="timed_out", limit=0.05)
 cert.selected, cert.statuses, cert.bounds, cert.true_minimum
 ```
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/figures/certified-plans-dark.svg">
+    <img alt="Risk bounds of four plans after a payment timeout, with 300, 3,000 and 30,000 draws per input and a limit of 0.05. A plain retry is forbidden by the policy. The keyed retry exceeds the limit at every size. Checking first, then a keyed retry, is unresolved with 300 draws, so the guard picks escalation; with 3,000 and 30,000 draws it is certified and picked. Every bound contains the true risk." src="docs/figures/certified-plans-light.svg">
+  </picture>
+</p>
+
+The figure runs `examples/03_certified_plans.py` at three data sizes. The guard picks the closest certified plan.
+With 300 draws per input, checking first is not yet proven below the limit, so it escalates; with 3,000 it
+certifies the check. The keyed retry, the nearest allowed fix, exceeds the limit at every size. With exact ground
+truth and a correct model, the paper's certificates were never wrong, while plug-in estimates certified an unsafe
+repair in 58–99% of datasets.
 
 Each plan is certified, exceeds the limit, or unresolved. `BudgetPlanner` keeps a risk budget while an agent
 replans. The guarantees need the assumptions in `certify.py`'s docstring (independent randomized draws, a state

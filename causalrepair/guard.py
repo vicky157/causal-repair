@@ -134,7 +134,9 @@ class Guard:
         self.episodes: list[dict] = []
 
     def session(self, episode_id: str | None = None, domain: str | None = None, **context: Any) -> Session:
-        """Start one episode. ``context`` holds anything your rules or trusted reads need (``session.context``)."""
+        """Start one episode. ``context`` holds facts your application knows about it, such as who is logged in:
+        rules read them as ``trace.context``, trusted reads and vetoes as ``session.context`` (the same dict). Set
+        them from your own code, never from what the agent says."""
         return Session(self, episode_id or uuid.uuid4().hex[:12], domain if domain is not None else self.domain,
                        context)
 
@@ -148,7 +150,7 @@ class Session:
     def __init__(self, guard: Guard, episode_id: str, domain: str | None, context: dict | None = None) -> None:
         self.guard, self.id, self.domain = guard, episode_id, domain
         self.context = dict(context or {})
-        self.trace = Trace()
+        self.trace = Trace(context=self.context)        # rules see the same dict
         self.records: list[dict] = []
         self.last: Decision | None = None
 

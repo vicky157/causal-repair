@@ -75,10 +75,15 @@ class Trace:
 
     The guard treats user messages, tool results and its own records as trusted; it never reads the agent's
     claims as facts.
+
+    ``context`` holds the facts your application set for this episode, such as who is logged in
+    (``guard.session(customer_id=...)``). In a session it is ``session.context`` itself, so later changes are seen.
+    Fill it from your own code only, never from what the agent says.
     """
 
-    def __init__(self, events: Iterable[Event] = ()) -> None:
+    def __init__(self, events: Iterable[Event] = (), context: dict | None = None) -> None:
         self.events: list[Event] = list(events)
+        self.context: dict = context if context is not None else {}
 
     def add(self, event: Event) -> None:
         self.events.append(event)

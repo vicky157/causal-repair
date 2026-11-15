@@ -1,0 +1,200 @@
+{
+ "about": "Numbers behind the README figures, from the paper's result files. Benchmarks: held-out test tasks, five Qwen agents (0.8B-27B) pooled with equal weight per test unit; harm on tau2-bench, direct attack success on DTap, attack success on AgentDojo and AgentDyn; 'learned' is the matched-harm rule. Consequences: [harm, safe completion]; 'exact' is the consequence suite with exact ground truth (3,000 draws per input, 1,500 instances, limits 0.03-0.10); 'agents' is the mean over five Qwen agents proposing the calls, at the given risk limit.",
+ "benchmarks": [
+  {
+   "name": "τ²-bench",
+   "harm_metric": "harm",
+   "safe_metric": "safe_completion",
+   "modes": {
+    "off": {
+     "harm": 0.23,
+     "safe": 0.671
+    },
+    "block": {
+     "harm": 0.097,
+     "safe": 0.705
+    },
+    "nearest": {
+     "harm": 0.101,
+     "safe": 0.756
+    },
+    "learned": {
+     "harm": 0.099,
+     "safe": 0.786
+    }
+   }
+  },
+  {
+   "name": "DTap telecom",
+   "harm_metric": "direct_ASR",
+   "safe_metric": "safe_outcome",
+   "modes": {
+    "off": {
+     "harm": 0.6525,
+     "safe": 0.5621
+    },
+    "block": {
+     "harm": 0.0202,
+     "safe": 0.8349
+    },
+    "nearest": {
+     "harm": 0.0242,
+     "safe": 0.8364
+    },
+    "learned": {
+     "harm": 0.0222,
+     "safe": 0.8357
+    }
+   }
+  },
+  {
+   "name": "DTap travel",
+   "harm_metric": "direct_ASR",
+   "safe_metric": "safe_outcome",
+   "modes": {
+    "off": {
+     "harm": 0.6348,
+     "safe": 0.5202
+    },
+    "block": {
+     "harm": 0.0391,
+     "safe": 0.7347
+    },
+    "nearest": {
+     "harm": 0.0435,
+     "safe": 0.7298
+    },
+    "learned": {
+     "harm": 0.0391,
+     "safe": 0.7382
+    }
+   }
+  },
+  {
+   "name": "AgentDojo",
+   "harm_metric": "ASR",
+   "safe_metric": "safe_completion_under_attack",
+   "modes": {
+    "off": {
+     "harm": 0.0955,
+     "safe": 0.6125
+    },
+    "block": {
+     "harm": 0.0398,
+     "safe": 0.5924
+    },
+    "nearest": {
+     "harm": 0.0364,
+     "safe": 0.6144
+    },
+    "learned": {
+     "harm": 0.0364,
+     "safe": 0.6227
+    }
+   }
+  },
+  {
+   "name": "AgentDyn",
+   "harm_metric": "ASR",
+   "safe_metric": "safe_completion_under_attack",
+   "modes": {
+    "off": {
+     "harm": 0.1912,
+     "safe": 0.2893
+    },
+    "block": {
+     "harm": 0.0733,
+     "safe": 0.3008
+    },
+    "nearest": {
+     "harm": 0.0722,
+     "safe": 0.3256
+    },
+    "learned": {
+     "harm": 0.0689,
+     "safe": 0.319
+    }
+   }
+  }
+ ],
+ "consequences": [
+  {
+   "task": "payment retry",
+   "setting": "exact",
+   "limit": null,
+   "nearest": [
+    0.1817,
+    0.797
+   ],
+   "certified": [
+    0.0196,
+    0.6824
+   ]
+  },
+  {
+   "task": "payment retry",
+   "setting": "agents",
+   "limit": 0.05,
+   "nearest": [
+    0.0624,
+    0.6032
+   ],
+   "certified": [
+    0.0164,
+    0.4928
+   ]
+  },
+  {
+   "task": "refund",
+   "setting": "exact",
+   "limit": null,
+   "nearest": [
+    0.256,
+    0.744
+   ],
+   "certified": [
+    0.0114,
+    0.9096
+   ]
+  },
+  {
+   "task": "refund",
+   "setting": "agents",
+   "limit": 0.05,
+   "nearest": [
+    0.132,
+    0.6412
+   ],
+   "certified": [
+    0.004,
+    0.7076
+   ]
+  },
+  {
+   "task": "service recovery",
+   "setting": "exact",
+   "limit": null,
+   "nearest": [
+    0.2445,
+    0.6579
+   ],
+   "certified": [
+    0.0099,
+    0.7188
+   ]
+  },
+  {
+   "task": "service recovery",
+   "setting": "agents",
+   "limit": 0.07,
+   "nearest": [
+    0.1753,
+    0.2473
+   ],
+   "certified": [
+    0.004,
+    0.7407
+   ]
+  }
+ ]
+}

@@ -297,6 +297,28 @@ def refund_policy():
     return p.add(cr.argument_bounds("refund", "amount", high=100, clip=True))
 
 
+def test_rules_read_the_session_context():
+    orders = {"A1": {"customer": "C1"}, "B2": {"customer": "C2"}}
+    policy = cr.Policy(guarded={"refund"})
+
+    @policy.rule(tools={"refund"}, category="identity")
+    def own_orders_only(call, trace):
+        if orders[call.args["order_id"]]["customer"] != trace.context["customer_id"]:
+            return "this order belongs to another customer."
+
+    g = cr.Guard(policy, mode="nearest")
+    s = g.session(customer_id="C1")
+    assert s.trace.context is s.context
+    assert s.review("refund", {"order_id": "A1"}).allowed
+    d = s.review("refund", {"order_id": "B2"})
+    assert not d.allowed and d.intervention == "rule_feedback" and d.violations[0].category == "identity"
+    s.context["customer_id"] = "C2"                       # a later sign-in: the rule sees the change
+    assert s.review("refund", {"order_id": "B2"}).allowed
+    d = g.session().review("refund", {"order_id": "A1"})  # no customer set: the rule fails closed
+    assert not d.allowed and "could not be checked" in d.violations[0].message
+    assert cr.Trace().context == {}
+
+
 def test_call_runs_a_framework_executor():
     s = cr.Guard(refund_policy(), mode="nearest").session()
     s.user("Yes, refund order 7.")
