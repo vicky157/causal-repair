@@ -7,3 +7,6 @@ dist/
 .venv/
 .DS_Store
 payment_guard.json
+vendor/
+runs/
+artifacts/

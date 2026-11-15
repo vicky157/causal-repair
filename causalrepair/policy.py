@@ -1,7 +1,8 @@
 """The trusted policy: rules that every guarded call must pass.
 
 A rule is a plain function ``rule(call, trace)`` that returns ``None`` (pass) or a :class:`Violation`
-(or just a message string). The policy is a hard constraint: no risk estimate ever overrides it.
+(or just a message string), or a list of them when one check finds several problems. The policy is a hard
+constraint: no risk estimate ever overrides it.
 
     policy = Policy(guarded={"refund", "charge"})
 
@@ -19,7 +20,7 @@ from typing import Any, Callable, Iterable, Mapping
 
 from .types import AFFIRM, ToolCall, Trace, Violation
 
-RuleFn = Callable[[ToolCall, Trace], "Violation | str | None"]
+RuleFn = Callable[[ToolCall, Trace], "Violation | str | list | None"]
 
 
 @dataclass
@@ -30,10 +31,13 @@ class Rule:
     category: str = "other"
     suggests: str | None = None
 
-    def check(self, call: ToolCall, trace: Trace) -> Violation | None:
+    def check(self, call: ToolCall, trace: Trace) -> list[Violation]:
         if self.tools is not None and call.name not in self.tools:
-            return None
+            return []
         out = self.fn(call, trace)
+        return [v for x in (out if isinstance(out, (list, tuple)) else [out]) if (v := self._one(call, x))]
+
+    def _one(self, call: ToolCall, out) -> Violation | None:
         if out is None or out is True:
             return None
         if out is False:
@@ -42,7 +46,7 @@ class Rule:
             return Violation(self.name, out, self.category, suggests=self.suggests)
         if isinstance(out, Violation):
             return out
-        raise TypeError(f"rule {self.name} returned {type(out).__name__}; expected None, str or Violation")
+        raise TypeError(f"rule {self.name} returned {type(out).__name__}; expected None, str, Violation or a list")
 
 
 class Policy:
@@ -79,11 +83,9 @@ class Policy:
         out = []
         for r in self.rules:
             try:
-                v = r.check(call, trace)
+                out += r.check(call, trace)
             except Exception as exc:             # a rule that cannot be evaluated fails closed
-                v = Violation(r.name, f"rule {r.name} could not be checked ({type(exc).__name__}).", "other")
-            if v is not None:
-                out.append(v)
+                out.append(Violation(r.name, f"rule {r.name} could not be checked ({type(exc).__name__}).", "other"))
         return out
 
 

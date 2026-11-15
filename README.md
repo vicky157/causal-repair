@@ -117,6 +117,13 @@ for tc in reply.tool_calls:
 `examples/01_quickstart.py` (no data), `02_learn_from_logs.py` (collect, fit, deploy: double charges 0.195 to
 0.000), `03_certified_plans.py` (the paper's Figure 1), `04_openai_style_agent.py` (a tool-calling loop).
 
+## Benchmarks
+
+`benchmark/` runs the paper's experiments on τ²-bench, DecodingTrust-Agent, AgentDojo and AgentDyn with this
+library: data loading for each benchmark, its policy, the hook in front of the agent's tool calls, collect → fit →
+test runners, and a replay that checks every recorded decision of the paper against the library. See
+`benchmark/README.md`.
+
 ## Tests
 
 ```bash

@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 
 import numpy as np
+import pytest
 
 import causalrepair as cr
 from causalrepair import certify as C
@@ -163,3 +164,60 @@ def test_certified_payment_retry_figure_1():
     assert cert.selected == "check, then keyed retry if clear" and cert.true_minimum
     b = cert.bounds[cert.selected]
     assert b.lower <= 0.024 <= b.upper < 0.05
+
+
+def test_observe_records_calls_the_framework_ran():
+    s = cr.Guard(cr.Policy(guarded={"charge"}), mode="nearest").session()
+    d = s.review(cr.ToolCall("charge", {"amount": 5}))
+    assert d.allowed
+    s.observe(d.call, "no answer from the server", status="unknown")      # the framework ran it; it timed out
+    assert s.trace.last_status("charge") == "unknown"
+    assert s.review(cr.ToolCall("charge", {"amount": 5})).stratum == "after_unknown|none"
+    with pytest.raises(ValueError):
+        s.observe("charge", "x", status="maybe")
+
+
+def test_verify_source_can_depend_on_the_tool():
+    policy = cr.Policy(guarded={"refund", "cancel"})
+    policy.add(cr.require_confirmation())
+    g = cr.Guard(policy, verify=lambda call, s: "{}", verify_source=lambda call: "get_" + call.name + "_record",
+                 chooser=lambda stratum, menu, vs, s: "verify_first")
+    msg = g.session().review(cr.ToolCall("cancel", {"id": 1})).message
+    assert "trusted record from get_cancel_record" in msg
+
+
+def test_learned_guard_keeps_the_artifacts_once_limit():
+    art = cr.Artifact(meta={"limit": 0.1, "once": ["confirm_first", "verify_first"]})
+    assert cr.Guard(cr.Policy(), mode="learned", artifact=art).once == {"confirm_first", "verify_first"}
+    assert cr.Guard(cr.Policy(), mode="learned", artifact=art, once=["verify_first"]).once == {"verify_first"}
+    assert cr.Guard(cr.Policy(), mode="nearest").once == {"verify_first"}
+
+
+def test_options_limit_the_menu():
+    policy = cr.Policy(guarded={"send"})
+    policy.add(cr.require_confirmation())
+    g = cr.Guard(policy, verify=lambda call, s: "{}", options=["execute", "verify_first", "rule_feedback"])
+    d = g.session().review(cr.ToolCall("send", {"to": "a"}))
+    assert d.menu == ["verify_first", "rule_feedback"]
+    assert d.intervention == "rule_feedback"            # confirm-first is not offered, so the nearest falls back
+    with pytest.raises(ValueError):
+        cr.Guard(policy, options=["verify_first", "rule_feedback"])          # no execute
+    with pytest.raises(ValueError):
+        cr.Guard(policy, options=["execute", "escalate", "rule_feedback"])  # unknown
+
+
+def test_a_rule_can_report_several_violations():
+    policy = cr.Policy(guarded={"book"})
+
+    @policy.rule(tools={"book"}, category="eligibility")
+    def booking_rules(call, trace):
+        out = []
+        if call.args.get("passengers", 0) > 5:
+            out.append("at most five passengers.")
+        if call.args.get("bags", 0) < 0:
+            out.append(cr.Violation("bags", "bags cannot be negative.", "argument", repair={**call.args, "bags": 0}))
+        return out
+
+    vs = policy.check(cr.ToolCall("book", {"passengers": 6, "bags": -1}), cr.Trace())
+    assert [(v.rule, v.category) for v in vs] == [("booking_rules", "eligibility"), ("bags", "argument")]
+    assert policy.check(cr.ToolCall("book", {"passengers": 2}), cr.Trace()) == []

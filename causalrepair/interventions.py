@@ -71,8 +71,9 @@ def violation_class(violations: Sequence[Violation], priority: Sequence[str] = (
 
 
 def menu(call: ToolCall, violations: Sequence[Violation], *, can_verify: bool = True,
-         extra: Iterable[Intervention] = ()) -> list[str]:
-    """The options the policy allows for this call. Nothing on the menu ever runs a broken rule."""
+         extra: Iterable[Intervention] = (), options: Iterable[str] | None = None) -> list[str]:
+    """The options the policy allows for this call. Nothing on the menu ever runs a broken rule.
+    ``options`` limits the built-in interventions to a subset (custom ones in ``extra`` are always kept)."""
     out = []
     if not violations:
         out.append(EXECUTE)
@@ -82,6 +83,9 @@ def menu(call: ToolCall, violations: Sequence[Violation], *, can_verify: bool = 
     if can_verify:
         out.append(VERIFY)
     out += [FEEDBACK, DENY]
+    if options is not None:
+        keep = set(options)
+        out = [o for o in out if o in keep]
     out += [x.name for x in extra if x.available(call, list(violations))]
     return out
 

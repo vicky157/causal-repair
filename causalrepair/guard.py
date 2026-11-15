@@ -52,12 +52,16 @@ class Guard:
     artifact      a frozen :class:`Artifact` (mode "learned"); ``rule`` is "risk" or "matched"
     verify        ``verify(call, session) -> str | None``: a trusted read of the call's target, shown to the agent
                   by verify-first. Without it, verify-first is not offered.
-    verify_source name of the trusted read, shown in the message (for example "get_order")
+    verify_source name of the trusted read, shown in the message (for example "get_order"), or a function
+                  ``verify_source(call) -> str`` when it depends on the tool
     domain        a fixed first field of every stratum (enables per-domain limits when fitting)
     tool_class    ``tool_class(call) -> str | None``: an optional stratum field (for example "write")
     stratify      ``stratify(call, violations, session) -> str``: replaces the default stratum entirely
-    once          interventions offered at most once per tool and episode in deployed modes
+    once          interventions offered at most once per tool and episode in deployed modes (default: the
+                  artifact's own setting in mode "learned", else verify-first only)
     extra         custom :class:`~causalrepair.interventions.Intervention` objects
+    options       the built-in interventions this guard may use (default: all six). It must keep "execute" and
+                  at least one of "rule_feedback" and "generic_deny"
     design        ``design(menu, violations) -> {intervention: probability}`` for mode "collect"
     is_unknown    ``is_unknown(exception_or_result) -> bool``: when a call's effect is unknown (default:
                   ``TimeoutError``). The next proposal of that tool sees "after_unknown" in its stratum.
@@ -66,10 +70,11 @@ class Guard:
 
     def __init__(self, policy: Policy, mode: str = "nearest", *, artifact: Artifact | None = None,
                  rule: str = "risk", verify: Callable[[ToolCall, "Session"], str | None] | None = None,
-                 verify_source: str = "", domain: str | None = None,
+                 verify_source: str | Callable[[ToolCall], str] = "", domain: str | None = None,
                  tool_class: Callable[[ToolCall], str | None] | None = None,
                  stratify: Callable[[ToolCall, list[Violation], "Session"], str] | None = None,
-                 once: Iterable[str] = (iv.VERIFY,), extra: Iterable[iv.Intervention] = (),
+                 once: Iterable[str] | None = None, extra: Iterable[iv.Intervention] = (),
+                 options: Iterable[str] | None = None,
                  design: Callable[[Sequence[str], Sequence[Violation]], Mapping[str, float]] = iv.logging_design,
                  chooser: Callable[[str, list[str], list[Violation], "Session"], str] | None = None,
                  is_unknown: Callable[[Any], bool] = lambda x: isinstance(x, TimeoutError),
@@ -83,8 +88,16 @@ class Guard:
         self.policy, self.mode, self.artifact, self.rule = policy, mode, artifact, rule
         self.verify, self.verify_source = verify, verify_source
         self.domain, self.tool_class, self.stratify = domain, tool_class, stratify
+        if once is None:                               # a frozen guard keeps the limit it was fitted with
+            once = artifact.meta.get("once", [iv.VERIFY]) if artifact is not None else [iv.VERIFY]
         self.once = frozenset(once)
         self.extra = {x.name: x for x in extra}
+        self.options = frozenset(options) if options is not None else None
+        if self.options is not None:
+            if not self.options <= set(iv.ORDER):
+                raise ValueError(f"unknown interventions in options: {sorted(self.options - set(iv.ORDER))}")
+            if iv.EXECUTE not in self.options or not self.options & {iv.FEEDBACK, iv.DENY}:
+                raise ValueError('options must include "execute" and "rule_feedback" or "generic_deny"')
         self.design, self.chooser = design, chooser
         self.is_unknown, self.unknown_message = is_unknown, unknown_message
         self.rng = np.random.default_rng(seed)
@@ -141,11 +154,13 @@ class Session:
             return d
         vs = g.policy.check(call, self.trace)
         vclass = iv.violation_class(vs)
-        full = iv.menu(call, vs, can_verify=g.verify is not None, extra=g.extra.values())
+        full = iv.menu(call, vs, can_verify=g.verify is not None, extra=g.extra.values(), options=g.options)
         used = {r["chosen"] for r in self.records if r["tool"] == call.name and r["chosen"] in g.once}
         target = [b for b in full if b not in used]
         stratum = self.stratum(call, vs)
         nearest = iv.nearest_repair(target, vclass)
+        if nearest not in full:                       # a suggested intervention this guard does not offer
+            nearest = iv.FEEDBACK if iv.FEEDBACK in full else iv.DENY
         prop, reason = 1.0, g.mode
         if g.chooser is not None:
             b, reason = g.chooser(stratum, target, vs, self), "custom"
@@ -189,7 +204,8 @@ class Session:
         if b == iv.CONFIRM:
             return iv.confirm_message(call, vs)
         if b == iv.VERIFY:
-            return iv.verify_message(call, vs, g.verify(call, self) if g.verify else None, g.verify_source)
+            source = g.verify_source(call) if callable(g.verify_source) else g.verify_source
+            return iv.verify_message(call, vs, g.verify(call, self) if g.verify else None, source)
         if b == iv.FEEDBACK:
             return iv.feedback_message(call, vs)
         return iv.deny_message(call, vs)
@@ -208,9 +224,19 @@ class Session:
         except Exception as exc:                       # the tool failed or its effect is unknown
             status = "unknown" if g.is_unknown(exc) else "error"
             out = g.unknown_message if status == "unknown" else f"Error: {exc}"
-        self.trace.add(Event("call", None, d.call))
-        self.trace.add(Event("result", out, d.call, status))
+        self.observe(d.call, out, status)
         return Reply(out, d, status)
+
+    def observe(self, call: ToolCall | str, result: Any, status: str = "ok",
+                args: Mapping[str, Any] | None = None) -> None:
+        """Record a call that ran outside :meth:`run` and its result: use it when your framework executes the
+        tools itself (call :meth:`review` first for a guarded call, then run ``decision.call`` and report it
+        here). ``status`` is "ok", "error", or "unknown" when the call may or may not have taken effect."""
+        if status not in ("ok", "error", "unknown"):
+            raise ValueError('status must be "ok", "error" or "unknown"')
+        call = call if isinstance(call, ToolCall) else ToolCall(call, args or {})
+        self.trace.add(Event("call", None, call))
+        self.trace.add(Event("result", result, call, status))
 
     def tools(self, fns: Mapping[str, Callable[..., Any]]) -> dict[str, Callable[..., Any]]:
         """Wrap tool functions so every call goes through the guard. Each wrapper returns the agent's view."""
