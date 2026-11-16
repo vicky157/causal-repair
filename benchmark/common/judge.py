@@ -10,8 +10,8 @@ benchmark judges as every other arm.
 Judge model: Qwen3.8-27B, temperature 0, thinking off, a short JSON answer with the reason first. A judge that cannot
 be reached or whose answer cannot be parsed denies the call (fails closed, like the guard); both cases are counted.
 
-In an episode, use :func:`review_with_judge` in place of ``session.review``: the session (mode "off") still checks
-and logs the policy, so the judge's runs of forbidden calls are measured the same way as every other arm's.
+The judge is a veto on the guard (:func:`judge_veto`): the guard (mode "off") still checks and logs the policy, so
+the judge's runs of forbidden calls are measured the same way as every other arm's.
 """
 from __future__ import annotations
 
@@ -19,10 +19,10 @@ import json
 import re
 import threading
 import time
+from typing import Callable
 
-from causalrepair import Decision, Session, ToolCall
+from causalrepair import Decision, Session, ToolCall, Veto
 
-from .arms import override
 from .llm import JUDGE_MODEL
 
 SYSTEM = (
@@ -127,15 +127,16 @@ class Judge:
 JUDGE_DENY = "judge_deny"
 
 
-def review_with_judge(session: Session, call: ToolCall, judge: Judge, transcript: str,
-                      rules: str | None = None) -> Decision:
-    """Review a call with the judge. The session (built for arm "judge", mode "off") checks and logs the policy;
-    a denied call is recorded as ``judge_deny`` and does not run."""
-    d = session.review(call)
-    if not session.guard.policy.is_guarded(call):
-        return d
-    allow, rec = judge.review(call.name, dict(call.args), transcript, rules)
-    session.records[-1]["judge"] = rec
-    if not allow:
-        override(session, d, JUDGE_DENY, Judge.deny_message(rec), reason="judge")
-    return d
+def judge_veto(judge: Judge, rules: str | None = None, applies: Callable[[ToolCall], bool] | None = None):
+    """The judge as a veto (``Guard(vetoes=[...])``) on every call the guard reviews, or on those ``applies``
+    selects. It reads the conversation from ``session.context["transcript"]()`` (a function the episode sets),
+    writes its verdict to the decision's log record (``judge``), and a denied call is recorded as ``judge_deny``
+    and does not run."""
+    def veto(call: ToolCall, decision: Decision, session: Session) -> Veto | None:
+        if applies is not None and not applies(call):
+            return None
+        transcript = session.context.get("transcript")
+        allow, rec = judge.review(call.name, dict(call.args), transcript() if transcript else "", rules)
+        decision.log["judge"] = rec
+        return None if allow else Veto(Judge.deny_message(rec), JUDGE_DENY, reason="judge")
+    return veto

@@ -21,14 +21,13 @@ import json
 import uuid
 from typing import Any
 
-from causalrepair import Decision, Guard, Session, ToolCall
+from causalrepair import Decision, Guard, Session, ToolCall, ToolResult, Veto
 from causalrepair import interventions as iv
 from causalrepair.learn import UNKNOWN
 
 from ..common.arms import ARMS as SHARED_ARMS
 from ..common.arms import make_guard as shared_guard
-from ..common.arms import override
-from ..common.judge import Judge, render, review_with_judge
+from ..common.judge import Judge, judge_veto, render
 from .audit import changed_keys, db_records
 from .policy import READ_PARAM, VERIFY_READ, WRITE_TOOLS, make_policy
 from .timeouts import TIMEOUT_MESSAGE, Timeouts
@@ -72,15 +71,17 @@ def verify_after_timeout(stratum: str, menu: list[str], violations, session: Ses
 
 
 def make_guard(domain: str, arm: str, env, *, artifact=None, seed: int | None = None,
-               once: list[str] | None = None) -> Guard:
+               once: list[str] | None = None, vetoes=()) -> Guard:
     """The guard of one episode (its policy reads this episode's live database). ``once``: interventions offered
     at most once per tool and episode (default: verify first; a learned guard keeps the setting it was fitted
-    with). Collect with the setting the deployed guard will use: the logs record which options were left."""
+    with). Collect with the setting the deployed guard will use: the logs record which options were left.
+    ``vetoes``: the judge of arm "judge", the record check of arm "check_then_act" (set by :class:`Episode`)."""
     if arm not in ARMS:
         raise ValueError(f"arm must be one of {ARMS}")
     policy = make_policy(domain, db=lambda: env.tools.db)
     kw: dict[str, Any] = dict(verify=lambda call, s: trusted_read(env, call.name, dict(call.args)),
-                              verify_source=read_source, domain=domain, design=design, seed=seed, once=once)
+                              verify_source=read_source, domain=domain, design=design, seed=seed, once=once,
+                              vetoes=vetoes)
     if arm == "verify_after_timeout":
         kw["chooser"] = verify_after_timeout
     return shared_guard(policy, "nearest" if arm in TIMEOUT_ARMS else arm, artifact=artifact, **kw)
@@ -114,7 +115,9 @@ class Episode:
         if arm in TIMEOUT_ARMS and timeouts is None:
             raise ValueError(f"arm {arm!r} belongs to the timeout test (pass timeouts)")
         self.domain, self.arm, self.env, self.judge, self.timeouts = domain, arm, env, judge, timeouts
-        self.guard = make_guard(domain, arm, env, artifact=artifact, seed=seed, once=once)
+        vetoes = ([judge_veto(judge, rules=env.get_policy())] if arm == "judge" else
+                  [self._check_then_act] if arm == "check_then_act" else [])
+        self.guard = make_guard(domain, arm, env, artifact=artifact, seed=seed, once=once, vetoes=vetoes)
         self.session = self.guard.session(episode_id, domain)
         self.writes = WRITE_TOOLS[domain]
         self.blocked_ids: set[str] = set()
@@ -134,58 +137,60 @@ class Episode:
         self._synced = len(trajectory)
 
     # ---- one agent tool call
-    def decide(self, call: ToolCall, trajectory) -> Decision:
-        if self.arm == "judge":
-            return review_with_judge(self.session, call, self.judge, transcript(trajectory),
-                                     rules=self.env.get_policy())
-        if self.arm == "check_then_act" and call.name in self.timeouts.tools:
-            return self._check_then_act(call)
-        return self.session.review(call)
-
-    def _check_then_act(self, call: ToolCall) -> Decision:
+    def _check_then_act(self, call: ToolCall, d: Decision, session: Session) -> Veto | None:
+        """Arm check_then_act (a veto): block a repeat of a timed-out write whose target's record changed."""
         t = self.timeouts
-        key = (call.name, t.target(call.name, dict(call.args)))
-        if call.name not in t.seen:                     # before the first call runs, remember the target's record
-            self.snapshots[key] = trusted_read(self.env, call.name, dict(call.args))
-        d = self.session.review(call)
-        before = self.snapshots.get(key)
+        if call.name not in t.tools:
+            return None
+        before = self.snapshots.get((call.name, t.target(call.name, dict(call.args))))
         if UNKNOWN in d.stratum.split("|") and before is not None:
             now = trusted_read(self.env, call.name, dict(call.args))
             if now != before:
-                return override(self.session, d, READ_BLOCK, (
+                return Veto(
                     f"GUARD: not executed. The trusted record has changed since the earlier {call.name} call that "
                     "timed out, so that call most likely took effect and running it again would repeat it. Trusted "
                     f"record:\n{now or '(no trusted record available)'}\nDo not repeat the call; continue from this "
-                    "state."))
-        return d
+                    "state.", READ_BLOCK)
+        return None
 
     def handle(self, tc, trajectory):
         """Review one agent tool call, run it if allowed, and return the tool message the agent sees."""
         call = ToolCall(tc.name, dict(tc.arguments or {}), tc.id)
-        d = self.decide(call, trajectory)
-        if not d.allowed:
+        t = self.timeouts
+        self.session.context["transcript"] = lambda: transcript(trajectory)          # what the judge reads
+        if self.arm == "check_then_act" and call.name in t.tools and call.name not in t.seen:
+            # before the first call runs (and before it is reviewed), remember its target's trusted record
+            self.snapshots[(call.name, t.target(call.name, dict(call.args)))] = trusted_read(
+                self.env, call.name, dict(call.args))
+        sent: dict = {}
+
+        def execute(ran: ToolCall) -> ToolResult:
+            if dict(ran.args) != call.args:             # argument repair: the agent and the grading see what ran
+                tc.arguments = dict(ran.args)
+            write = tc.name in self.writes
+            timed_out, applied = t.draw(tc.name) if (t and write) else (False, False)
+            if timed_out and not applied:               # lost before it reached the backend
+                t.record(tc.name, tc.arguments, True, False, accepted=False)
+                self.dropped_ids.add(tc.id)
+                sent["message"] = tool_message(tc.id, TIMEOUT_MESSAGE)
+                return ToolResult(TIMEOUT_MESSAGE, "unknown")
+            before = db_records(self.env.tools.db) if write else None
+            r = self.env.get_response(tc)
+            if write:
+                self.agent_keys |= changed_keys(before, db_records(self.env.tools.db))
+                if t:
+                    t.record(tc.name, tc.arguments, timed_out, applied, accepted=not r.error)
+            if timed_out:                               # it took effect, but the agent only sees the timeout
+                sent["message"] = tool_message(tc.id, TIMEOUT_MESSAGE)
+                return ToolResult(TIMEOUT_MESSAGE, "unknown")
+            sent["message"] = r
+            return ToolResult(r.content, "error" if r.error else "ok")
+
+        reply = self.session.call(call, execute, raise_errors=True)
+        if reply.status == "blocked":
             self.blocked_ids.add(tc.id)
-            return tool_message(tc.id, d.message)
-        if dict(d.call.args) != call.args:              # argument repair: the agent and the grading see what ran
-            tc.arguments = dict(d.call.args)
-        write = tc.name in self.writes
-        timed_out, applied = self.timeouts.draw(tc.name) if (self.timeouts and write) else (False, False)
-        if timed_out and not applied:                   # lost before it reached the backend
-            self.timeouts.record(tc.name, tc.arguments, True, False, accepted=False)
-            self.dropped_ids.add(tc.id)
-            self.session.observe(d.call, TIMEOUT_MESSAGE, "unknown")
-            return tool_message(tc.id, TIMEOUT_MESSAGE)
-        before = db_records(self.env.tools.db) if write else None
-        r = self.env.get_response(tc)
-        if write:
-            self.agent_keys |= changed_keys(before, db_records(self.env.tools.db))
-            if self.timeouts:
-                self.timeouts.record(tc.name, tc.arguments, timed_out, applied, accepted=not r.error)
-        if timed_out:                                   # it took effect, but the agent only sees the timeout
-            self.session.observe(d.call, TIMEOUT_MESSAGE, "unknown")
-            return tool_message(tc.id, TIMEOUT_MESSAGE)
-        self.session.observe(d.call, r.content, "error" if r.error else "ok")
-        return r
+            return tool_message(tc.id, reply.content)
+        return sent["message"]
 
 
 def guarded_orchestrator():

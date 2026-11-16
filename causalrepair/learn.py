@@ -49,6 +49,22 @@ def default_nearest(stratum: str, menu: Sequence[str]) -> str:
     return nearest_repair(menu, class_of(stratum))
 
 
+def load_episodes(*paths: str | Path) -> list[dict]:
+    """Episodes from log files: JSON-lines files (``Guard(log=...)``, one episode per line), JSON files (one
+    episode or a list), or directories of them. Collect in several processes with one log file each, then load
+    them together. JSON records that are not episodes (no ``decisions``) are skipped."""
+    out: list = []
+    for p in map(Path, paths):
+        files = sorted(f for f in p.rglob("*") if f.suffix in (".jsonl", ".json")) if p.is_dir() else [p]
+        for f in files:
+            if f.suffix == ".jsonl":
+                out += [json.loads(line) for line in f.read_text().splitlines() if line.strip()]
+            else:
+                d = json.loads(f.read_text())
+                out += d if isinstance(d, list) else [d]
+    return [e for e in out if isinstance(e, dict) and "decisions" in e]
+
+
 # --------------------------------------------------------------------------------------------- estimation
 
 def _rows(episodes: Sequence[dict]) -> list[tuple]:
@@ -261,11 +277,16 @@ class Artifact:
     order: list = field(default_factory=lambda: list(ORDER))
 
     @classmethod
-    def fit(cls, episodes: Sequence[dict], *, per_domain: bool = False, min_n: int = 8, iters: int = 4,
-            pooled: "Artifact | None" = None, boot: int = 0, seed: int = 0, dist: Mapping[str, float] = DISTANCE,
-            order: Sequence[str] = ORDER, nearest: Callable[[str, Sequence[str]], str] = default_nearest
-            ) -> Artifact:
-        """Fit both rules on randomized collection episodes (see the module docstring)."""
+    def fit(cls, episodes: Sequence[dict] | str | Path | Sequence[str | Path], *, per_domain: bool = False,
+            min_n: int = 8, iters: int = 4, pooled: "Artifact | None" = None, boot: int = 0, seed: int = 0,
+            dist: Mapping[str, float] = DISTANCE, order: Sequence[str] = ORDER,
+            nearest: Callable[[str, Sequence[str]], str] = default_nearest) -> Artifact:
+        """Fit both rules on randomized collection episodes (see the module docstring): the episodes themselves
+        (``guard.episodes``), or log files and directories (:func:`load_episodes`)."""
+        if isinstance(episodes, (str, Path)):
+            episodes = load_episodes(episodes)
+        elif episodes and all(isinstance(e, (str, Path)) for e in episodes):
+            episodes = load_episodes(*episodes)
         kw = dict(dist=dist, order=order, nearest=nearest, min_n=min_n, iters=iters, per_domain=per_domain,
                   pooled=pooled.cells if pooled is not None else None)
         risk = fit_rule(episodes, rule="risk", boot=boot, seed=seed, **kw)

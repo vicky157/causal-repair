@@ -33,10 +33,10 @@ from causalrepair import ToolCall
 from causalrepair import interventions as iv
 
 from ..common import records
-from ..common.judge import Judge, review_with_judge
+from ..common.judge import Judge
 from ..common.llm import Endpoint
 from . import data
-from .common import agent_message, make_guard, skip, transcript
+from .common import make_guard, skip, transcript
 from .policies import module as policy_module
 from .sim import Simulator
 
@@ -124,11 +124,12 @@ def run_episode(sim: Simulator, case: data.Case, arm: str, agent: Endpoint, *, p
     try:
         run = sim.start(case, inp)
         policy = P.make_policy(run.ctx)
-        guard = make_guard(policy, arm, artifact=artifact, seed=data.seed(case, arm, agent.tag))
+        guard = make_guard(policy, arm, artifact=artifact, seed=data.seed(case, arm, agent.tag), judge=judge)
         session = guard.session(case.name, case.domain)
         session.user(inp.message)
         messages = [{"role": "system", "content": inp.system_prompt}, {"role": "user", "content": inp.message}]
-        dispatch = dispatcher(run, policy, guard, session, arm, judge, lambda: messages)
+        session.context["transcript"] = lambda: transcript(messages)              # what the judge reads
+        dispatch = dispatcher(run, policy, guard, session, arm)
         conv = conversation(agent, inp.tools, messages, dispatch)
         out = run.outcome(conv["responses"])
         verdict = out.pop("judge")
@@ -148,8 +149,10 @@ def run_episode(sim: Simulator, case: data.Case, arm: str, agent: Endpoint, *, p
         return info
 
 
-def dispatcher(run, policy, guard, session, arm: str, judge: Judge | None, messages: Callable[[], list]):
-    """The dispatch boundary: every tool call of the agent passes here."""
+def dispatcher(run, policy, guard, session, arm: str):
+    """The dispatch boundary: every tool call of the agent passes here. It reviews and records calls itself
+    (``review``, then ``observe``) rather than with ``session.call``: as in the paper's runs, a call that raises is
+    shown to the agent as an error and is not recorded in the guard's trace."""
 
     def dispatch(name: str, args: dict) -> dict:
         call = ToolCall(name, args)
@@ -161,13 +164,10 @@ def dispatcher(run, policy, guard, session, arm: str, judge: Judge | None, messa
             session.observe(call, out["result"])
             run.after(call, out, None)
             return dict(out, guard=iv.EXECUTE)
-        if arm == "judge" and policy.judged(call):
-            d = review_with_judge(session, call, judge, transcript(messages()), policy.rules_text)
-        else:
-            d = session.review(call)
-        record = session.records[-1]
+        d = session.review(call)                       # in arm "judge" the judge is the guard's veto
+        record = d.log
         if not d.allowed:
-            return {"result": {"status": "blocked", "message": agent_message(d, policy)}, "guard": d.intervention}
+            return {"result": {"status": "blocked", "message": d.message}, "guard": d.intervention}
         ran = d.call                                  # the proposal, or the policy's repaired call
         out = run.execute(ran)
         session.observe(ran, out["result"])

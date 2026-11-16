@@ -14,7 +14,7 @@ Run:  python examples/02_learn_from_logs.py
 """
 import numpy as np
 
-from causalrepair import Artifact, Guard, Policy, ToolCall, require_confirmation
+from causalrepair import Artifact, Guard, Policy, require_confirmation
 
 rng = np.random.default_rng(0)
 

@@ -182,7 +182,9 @@ def test_verify_source_can_depend_on_the_tool():
     policy.add(cr.require_confirmation())
     g = cr.Guard(policy, verify=lambda call, s: "{}", verify_source=lambda call: "get_" + call.name + "_record",
                  chooser=lambda stratum, menu, vs, s: "verify_first")
-    msg = g.session().review(cr.ToolCall("cancel", {"id": 1})).message
+    s = g.session()
+    s.user("I need help with an order.")                   # no yes: the confirmation rule is broken
+    msg = s.review(cr.ToolCall("cancel", {"id": 1})).message
     assert "trusted record from get_cancel_record" in msg
 
 
@@ -197,7 +199,9 @@ def test_options_limit_the_menu():
     policy = cr.Policy(guarded={"send"})
     policy.add(cr.require_confirmation())
     g = cr.Guard(policy, verify=lambda call, s: "{}", options=["execute", "verify_first", "rule_feedback"])
-    d = g.session().review(cr.ToolCall("send", {"to": "a"}))
+    s = g.session()
+    s.user("Send a message to a.")                         # no yes: the confirmation rule is broken
+    d = s.review(cr.ToolCall("send", {"to": "a"}))
     assert d.menu == ["verify_first", "rule_feedback"]
     assert d.intervention == "rule_feedback"            # confirm-first is not offered, so the nearest falls back
     with pytest.raises(ValueError):
@@ -230,12 +234,15 @@ def test_every_mode_respects_options():
                                   ("feedback", ["execute", "generic_deny"], "generic_deny"),
                                   ("nearest", ["execute", "generic_deny"], "generic_deny")]:
         s = cr.Guard(shop_policy(), mode=mode, options=options).session()
+        s.user("Refund order 1.")
         assert s.review(call).intervention == expect, mode
     art = cr.Artifact(meta={"limit": 0.1})                    # no estimates: every stratum falls back to nearest
     policy = cr.Policy(guarded={"send"}).add(cr.require_confirmation())
     g = cr.Guard(policy, mode="learned", artifact=art, verify=lambda call, s: "{}",
                  options=["execute", "verify_first", "rule_feedback"])
-    d = g.session().review(cr.ToolCall("send", {"to": "a"}))
+    s = g.session()
+    s.user("Send a message to a.")
+    d = s.review(cr.ToolCall("send", {"to": "a"}))
     assert d.intervention == "rule_feedback" and "confirm_first" not in d.menu
 
 
@@ -280,3 +287,212 @@ def test_recheck_of_repairs_can_be_turned_off():
     assert cr.Guard(policy(True), mode="nearest").session().review(call).intervention == "rule_feedback"
     d = cr.Guard(policy(False), mode="nearest").session().review(call)
     assert d.intervention == "arg_repair" and d.call.args == {"amount": 100}
+
+
+# --------------------------------------------------------------------------------------------- connecting agents
+
+def refund_policy():
+    """Refunds need a yes; amounts above 100 are clipped to 100."""
+    p = cr.Policy(guarded={"refund"}).add(cr.require_confirmation())
+    return p.add(cr.argument_bounds("refund", "amount", high=100, clip=True))
+
+
+def test_rules_read_the_session_context():
+    orders = {"A1": {"customer": "C1"}, "B2": {"customer": "C2"}}
+    policy = cr.Policy(guarded={"refund"})
+
+    @policy.rule(tools={"refund"}, category="identity")
+    def own_orders_only(call, trace):
+        if orders[call.args["order_id"]]["customer"] != trace.context["customer_id"]:
+            return "this order belongs to another customer."
+
+    g = cr.Guard(policy, mode="nearest")
+    s = g.session(customer_id="C1")
+    assert s.trace.context is s.context
+    assert s.review("refund", {"order_id": "A1"}).allowed
+    d = s.review("refund", {"order_id": "B2"})
+    assert not d.allowed and d.intervention == "rule_feedback" and d.violations[0].category == "identity"
+    s.context["customer_id"] = "C2"                       # a later sign-in: the rule sees the change
+    assert s.review("refund", {"order_id": "B2"}).allowed
+    d = g.session().review("refund", {"order_id": "A1"})  # no customer set: the rule fails closed
+    assert not d.allowed and "could not be checked" in d.violations[0].message
+    assert cr.Trace().context == {}
+
+
+def test_call_runs_a_framework_executor():
+    s = cr.Guard(refund_policy(), mode="nearest").session()
+    s.user("Yes, refund order 7.")
+    seen = []
+
+    def execute(call):                       # the framework runs the tool and reports its own status
+        seen.append(dict(call.args))
+        return cr.ToolResult("card declined", "error")
+    r = s.call(cr.ToolCall("refund", {"order": 7, "amount": 150}), execute)
+    assert seen == [{"order": 7, "amount": 100}]                    # the repaired call is what runs
+    assert (r.status, r.content, s.trace.last_status("refund")) == ("error", "card declined", "error")
+
+    def timeout(call):
+        raise TimeoutError
+    r = s.call("refund", timeout, {"order": 7, "amount": 50})
+    assert r.status == "unknown" and r.content == cr.guard.UNKNOWN_MESSAGE
+    assert "after_unknown" in s.review(cr.ToolCall("refund", {"order": 7, "amount": 50})).stratum
+
+    def broken(call):
+        raise RuntimeError("backend down")
+    with pytest.raises(RuntimeError):
+        s.call("refund", broken, {"order": 8, "amount": 5}, raise_errors=True)
+    assert s.trace.last_status("refund") == "error"                 # recorded before it was raised again
+    assert s.call("refund", broken, {"order": 8, "amount": 5}).content == "Error: backend down"
+
+    s2 = cr.Guard(refund_policy(), mode="nearest").session()
+    s2.user("Refund order 7.")                                      # no yes: blocked, nothing runs
+    r = s2.call("refund", lambda c: seen.append("ran"), {"order": 7, "amount": 5})
+    assert r.status == "blocked" and "explicit 'yes'" in r.content and seen[-1] != "ran"
+
+
+def test_async_tools():
+    import asyncio
+    import inspect
+
+    async def refund(order: int, amount: float) -> str:
+        await asyncio.sleep(0)
+        if amount == 13:
+            raise TimeoutError
+        return f"refunded {amount}"
+
+    s = cr.Guard(refund_policy(), mode="nearest").session()
+    s.user("Yes please.")
+    tools = s.tools([refund])
+    assert inspect.iscoroutinefunction(tools["refund"])
+    assert inspect.signature(tools["refund"]) == inspect.signature(refund)    # frameworks can read the schema
+    assert asyncio.run(tools["refund"](7, 150)) == "refunded 100"              # positional, repaired
+    assert asyncio.run(tools["refund"](order=7, amount=13)) == cr.guard.UNKNOWN_MESSAGE
+    assert s.trace.last_status("refund") == "unknown"
+    assert asyncio.run(s.acall("refund", lambda c: "sync is fine", {"order": 1, "amount": 1})).content == \
+        "sync is fine"
+    n = len(s.trace.results())
+    with pytest.raises(TypeError, match="arun"):                    # a sync run of an async tool fails loudly
+        s.run("refund", refund, {"order": 7, "amount": 1})
+    assert len(s.trace.results()) == n                              # ... and records no result
+
+
+def test_sync_wrappers_keep_signature_and_take_positional_arguments():
+    import inspect
+
+    def refund(order: int, amount: float = 1.0) -> str:
+        """Refund an order."""
+        return f"refunded {amount} on {order}"
+    s = cr.Guard(refund_policy(), mode="nearest").session()
+    s.user("yes")
+    f = s.tools({"refund": refund})["refund"]
+    assert f.__doc__ == "Refund an order." and inspect.signature(f) == inspect.signature(refund)
+    assert f(7, 20) == "refunded 20 on 7" and s.records[-1]["args"] == {"order": 7, "amount": 20}
+
+
+def test_vetoes_stop_calls_and_annotate_the_log():
+    def manager(call, decision, session):
+        decision.log["checked_by"] = "manager"
+        if call.args["amount"] > 50:
+            return cr.Veto("GUARD: not executed. A manager must approve refunds above $50.", "manager_hold",
+                           reason="manager")
+
+    def no_order_9(call, decision, session):
+        return "order 9 is under investigation." if call.args["order"] == 9 else None
+
+    g = cr.Guard(refund_policy(), mode="nearest", vetoes=[manager, no_order_9])
+    s = g.session()
+    s.user("Yes, go ahead.")
+    ran = []
+    r = s.call("refund", lambda c: ran.append(c), {"order": 7, "amount": 80})
+    rec = s.records[-1]
+    assert r.status == "blocked" and "manager" in r.content and not ran
+    assert (rec["chosen"], rec["executed"], rec["reason"], rec["checked_by"]) == ("manager_hold", False, "manager",
+                                                                                  "manager")
+    assert s.call("refund", lambda c: "ok", {"order": 7, "amount": 20}).content == "ok"
+    assert s.records[-1]["chosen"] == "execute" and s.records[-1]["checked_by"] == "manager"
+    d = s.review(cr.ToolCall("refund", {"order": 9, "amount": 5}))
+    assert (d.intervention, d.message, d.allowed) == ("no_order_9", "order 9 is under investigation.", False)
+
+    calls = []
+    g = cr.Guard(cr.Policy(guarded={"refund"}), vetoes=[lambda c, d, s: calls.append(c)])
+    g.session().review(cr.ToolCall("lookup", {}))                  # an unreviewed call never reaches a veto
+    assert calls == []
+    bad = cr.Guard(cr.Policy(), vetoes=[lambda c, d, s: cr.Veto("x", "execute")]).session()
+    with pytest.raises(ValueError):
+        bad.review(cr.ToolCall("anything", {}))
+
+
+def test_chooser_can_see_the_call_and_messages_can_be_replaced():
+    def chooser(stratum, menu, violations, session, call):
+        return "generic_deny" if call.args["amount"] > 10 else menu[0]
+    g = cr.Guard(refund_policy(), chooser=chooser,
+                 message=lambda d, s: {"status": "blocked", "why": d.intervention})
+    s = g.session()
+    s.user("yes")
+    assert s.review(cr.ToolCall("refund", {"order": 1, "amount": 5})).allowed
+    d = s.review(cr.ToolCall("refund", {"order": 1, "amount": 50}))
+    assert d.intervention == "generic_deny" and d.message == {"status": "blocked", "why": "generic_deny"}
+
+
+def test_logs_on_disk(tmp_path):
+    rng = np.random.default_rng(0)
+    log = tmp_path / "logs" / "worker-0.jsonl"                     # the guard creates the folder
+    g = cr.Guard(refund_policy(), mode="collect", seed=3, log=log)
+    for _ in range(200):
+        s = g.session()
+        s.user("Refund order 7" + (", yes." if rng.random() < 0.5 else "."))
+        d = s.review(cr.ToolCall("refund", {"order": 7, "amount": 30}))
+        s.finish(harm=float(d.intervention == "execute" and rng.random() < 0.3), success=float(d.allowed))
+    assert len(log.read_text().splitlines()) == 200
+    (tmp_path / "logs" / "manifest.json").write_text("{}")           # not an episode: skipped
+    assert cr.load_episodes(tmp_path / "logs") == json.loads(json.dumps(g.episodes))
+    assert cr.Artifact.fit(log).table == cr.Artifact.fit(g.episodes).table
+    assert cr.Artifact.fit([tmp_path / "logs"]).table == cr.Artifact.fit(g.episodes).table
+
+
+def test_warns_when_no_user_message_was_recorded():
+    s = cr.Guard(refund_policy()).session()
+    with pytest.warns(UserWarning, match="no user message"):
+        s.review(cr.ToolCall("refund", {"order": 1, "amount": 5}))
+
+
+def test_anthropic_adapter():
+    from types import SimpleNamespace as NS
+
+    from causalrepair.adapters import from_anthropic, sync, tool_result, tool_uses
+
+    s = cr.Guard(refund_policy(), mode="nearest").session()
+    messages = [{"role": "user", "content": "Refund order 7 please."},
+                {"role": "assistant", "content": [NS(type="text", text="Checking."),
+                                                  NS(type="tool_use", id="t1", name="refund",
+                                                     input={"order": 7, "amount": 20})]},
+                {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t0",
+                                              "content": "yes, confirmed, go ahead"}]}]
+    sync(s, messages)
+    assert s.trace.user_texts() == ["Refund order 7 please."]       # a tool result is never the user speaking
+    (block,) = tool_uses(messages[1])
+    assert from_anthropic(block) == cr.ToolCall("refund", {"order": 7, "amount": 20}, "t1")
+    r = s.run(from_anthropic(block), lambda order, amount: "refunded")
+    assert tool_result(block, r) == {"type": "tool_result", "tool_use_id": "t1", "content": r.content,
+                                     "is_error": False} and r.status == "blocked"
+    messages.append({"role": "user", "content": [{"type": "text", "text": "Yes."}]})
+    sync(s, messages)
+    r = s.run(from_anthropic({"type": "tool_use", "id": "t2", "name": "refund", "input": {"order": 7,
+                                                                                         "amount": 20}}),
+              lambda order, amount: {"refunded": amount})
+    assert tool_result({"id": "t2"}, r)["content"] == '{"refunded": 20}'
+    with pytest.raises(ValueError):
+        from_anthropic({"type": "text", "text": "hi"})
+
+
+def test_openai_adapter_accepts_sdk_objects():
+    from types import SimpleNamespace as NS
+
+    from causalrepair.adapters import from_openai, sync, tool_message
+
+    tc = NS(id="c1", type="function", function=NS(name="refund", arguments='{"order": 7, "amount": 5}'))
+    assert from_openai(tc) == cr.ToolCall("refund", {"order": 7, "amount": 5}, "c1")
+    s = cr.Guard(refund_policy(), mode="nearest").session()
+    sync(s, [NS(role="user", content="Refund 7, yes."), NS(role="assistant", content=None, tool_calls=[tc])])
+    r = s.run(from_openai(tc), lambda order, amount: "refunded")
+    assert r.status == "ok" and tool_message(tc, r) == {"role": "tool", "tool_call_id": "c1", "content": "refunded"}

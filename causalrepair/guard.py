@@ -14,15 +14,23 @@ Modes:
     "nearest"   the nearest repair: the closest option the policy allows (no data needed)
     "collect"   randomize among the allowed options and log exact probabilities (to fit a learned guard)
     "learned"   choose with a frozen ``Artifact`` fitted on collected logs
-A custom ``chooser(stratum, menu, violations, session) -> intervention`` replaces the mode's choice.
+A custom ``chooser(stratum, menu, violations, session) -> intervention`` replaces the mode's choice (add a ``call``
+parameter to receive the proposed call too). Vetoes (``vetoes=[...]``) are your own checks after the guard's
+decision, such as a reviewer model or a human: they can stop a call, never run one the guard stopped.
 
-Every call must pass through ``Session.review`` (``run`` and ``tools`` do this for you). A call that bypasses the
-session is outside every guarantee.
+Every call must pass through the session: ``tools`` (wrap plain functions), ``run`` (one function), ``call`` (your
+framework runs the tool), their async forms ``arun`` and ``acall``, or ``review`` followed by ``observe``. A call that
+bypasses the session is outside every guarantee.
 """
 from __future__ import annotations
 
+import functools
+import inspect
+import json
+import threading
 import uuid
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 import numpy as np
@@ -30,7 +38,7 @@ import numpy as np
 from . import interventions as iv
 from .learn import RETRY, UNKNOWN, Artifact, default_nearest
 from .policy import Policy
-from .types import Decision, Event, ToolCall, Trace, Violation
+from .types import Decision, Event, ToolCall, ToolResult, Trace, Veto, Violation
 
 MODES = ("off", "block", "feedback", "nearest", "collect", "learned")
 UNKNOWN_MESSAGE = "Error: the request timed out. The server did not confirm whether the operation was applied."
@@ -65,6 +73,16 @@ class Guard:
                   at least one of "rule_feedback" and "generic_deny". When a mode's usual choice is left out,
                   the guard gives rule feedback instead, or else denies the call
     design        ``design(menu, violations) -> {intervention: probability}`` for mode "collect"
+    chooser       ``chooser(stratum, menu, violations, session[, call]) -> intervention``: replaces the mode's
+                  choice (it receives the proposed call when it has a ``call`` parameter)
+    vetoes        your own checks, run in order on every reviewed call after the guard decided:
+                  ``veto(call, decision, session) -> None | Veto | str``. The first that returns a
+                  :class:`Veto` (or a message) stops the call; ``decision.log`` is its log record. A veto never
+                  runs a call the guard stopped. In mode "collect" a vetoed decision is not one of the randomized
+                  options: veto only where the deployed guard will veto too
+    message       ``message(decision, session) -> content``: what the agent sees in place of a call that does
+                  not run (default, or None: the intervention's own message)
+    log           a JSON-lines file: every finished episode is appended to it (``Artifact.fit`` reads it)
     is_unknown    ``is_unknown(exception_or_result) -> bool``: when a call's effect is unknown (default:
                   ``TimeoutError``). The next proposal of that tool sees "after_unknown" in its stratum.
     seed          seed of the randomization in mode "collect"
@@ -78,7 +96,9 @@ class Guard:
                  once: Iterable[str] | None = None, extra: Iterable[iv.Intervention] = (),
                  options: Iterable[str] | None = None,
                  design: Callable[[Sequence[str], Sequence[Violation]], Mapping[str, float]] = iv.logging_design,
-                 chooser: Callable[[str, list[str], list[Violation], "Session"], str] | None = None,
+                 chooser: Callable[..., str] | None = None,
+                 vetoes: Iterable[Callable[[ToolCall, Decision, "Session"], "Veto | str | None"]] = (),
+                 message: Callable[[Decision, "Session"], Any] | None = None, log: str | Path | None = None,
                  is_unknown: Callable[[Any], bool] = lambda x: isinstance(x, TimeoutError),
                  unknown_message: str = UNKNOWN_MESSAGE, seed: int | None = None) -> None:
         if mode not in MODES:
@@ -105,12 +125,18 @@ class Guard:
             if iv.EXECUTE not in self.options or not self.options & {iv.FEEDBACK, iv.DENY}:
                 raise ValueError('options must include "execute" and "rule_feedback" or "generic_deny"')
         self.design, self.chooser = design, chooser
+        self._chooser_call = chooser is not None and _takes(chooser, "call")
+        self.vetoes, self.message = list(vetoes), message
+        self.log = Path(log) if log is not None else None
+        self._log_lock = threading.Lock()
         self.is_unknown, self.unknown_message = is_unknown, unknown_message
         self.rng = np.random.default_rng(seed)
         self.episodes: list[dict] = []
 
     def session(self, episode_id: str | None = None, domain: str | None = None, **context: Any) -> Session:
-        """Start one episode. ``context`` holds anything your rules or trusted reads need (``session.context``)."""
+        """Start one episode. ``context`` holds facts your application knows about it, such as who is logged in:
+        rules read them as ``trace.context``, trusted reads and vetoes as ``session.context`` (the same dict). Set
+        them from your own code, never from what the agent says."""
         return Session(self, episode_id or uuid.uuid4().hex[:12], domain if domain is not None else self.domain,
                        context)
 
@@ -124,7 +150,7 @@ class Session:
     def __init__(self, guard: Guard, episode_id: str, domain: str | None, context: dict | None = None) -> None:
         self.guard, self.id, self.domain = guard, episode_id, domain
         self.context = dict(context or {})
-        self.trace = Trace()
+        self.trace = Trace(context=self.context)        # rules see the same dict
         self.records: list[dict] = []
         self.last: Decision | None = None
 
@@ -173,7 +199,8 @@ class Session:
         nearest = offered(iv.nearest_repair(target, vclass))
         prop, reason = 1.0, g.mode
         if g.chooser is not None:
-            b, reason = g.chooser(stratum, target, vs, self), "custom"
+            kw = {"call": call} if g._chooser_call else {}
+            b, reason = g.chooser(stratum, target, vs, self, **kw), "custom"
         elif g.mode == "off":
             b = iv.EXECUTE
         elif g.mode == "block":
@@ -203,10 +230,32 @@ class Session:
         rec = d.record()
         rec.update(target_menu=target, executed_violation=bool(vs) and allowed and b == iv.EXECUTE,
                    index=len(self.records))
+        d.log = rec
         self.records.append(rec)
         self.trace.add(Event("guard", rec, call))
         self.last = d
+        for veto in g.vetoes:
+            v = veto(call, d, self)
+            if v is None:
+                continue
+            if isinstance(v, str):
+                v = Veto(v, getattr(veto, "__name__", "veto"))
+            if not isinstance(v, Veto):
+                raise TypeError(f"a veto returned {type(v).__name__}; expected None, a message or a Veto")
+            self._apply_veto(d, v)
+            break
+        if not d.allowed and g.message is not None:
+            custom = g.message(d, self)
+            if custom is not None:
+                d.message = custom
         return d
+
+    def _apply_veto(self, d: Decision, v: Veto) -> None:
+        if v.name in iv.RUNS_CALL:
+            raise ValueError(f"a veto cannot be named {v.name!r}: it stops the call")
+        d.intervention, d.allowed, d.call, d.message = v.name, False, d.proposed, v.message
+        d.reason = v.reason or v.name
+        d.log.update(chosen=v.name, executed=False, executed_args=None, executed_violation=False, reason=d.reason)
 
     def _message(self, b: str, call: ToolCall, vs: list[Violation]) -> str:
         g = self.guard
@@ -223,20 +272,68 @@ class Session:
 
     # ---- running calls through the guard
     def run(self, call: ToolCall | str, fn: Callable[..., Any], args: Mapping[str, Any] | None = None) -> Reply:
-        """Review a call and, if allowed, run ``fn(**arguments)``. Returns what the agent should see."""
+        """Review a call and, if allowed, run ``fn(**arguments)``. Returns what the agent should see. For an
+        ``async def`` tool use :meth:`arun`."""
+        return self.call(call, lambda c: fn(**c.args), args)
+
+    async def arun(self, call: ToolCall | str, fn: Callable[..., Any],
+                   args: Mapping[str, Any] | None = None) -> Reply:
+        """:meth:`run` for a tool that may be ``async def``."""
+        return await self.acall(call, lambda c: fn(**c.args), args)
+
+    def call(self, call: ToolCall | str, execute: Callable[[ToolCall], Any], args: Mapping[str, Any] | None = None,
+             *, raise_errors: bool = False) -> Reply:
+        """Review a call and, if allowed, run it with ``execute(call)``: for frameworks that run tools themselves.
+
+        ``execute`` receives the call to run (with repaired arguments after an argument repair) and returns its
+        result, or a :class:`ToolResult` to set the status ("error", "unknown") itself. An exception marks the
+        call failed, or unknown when ``is_unknown`` says so; the agent then sees the error, or with
+        ``raise_errors`` the exception is raised again after it is recorded. For an async executor use
+        :meth:`acall`."""
         d = self.review(call, args)
         if not d.allowed:
             return Reply(d.message, d, "blocked")
-        g = self.guard
         try:
-            out, status = fn(**d.call.args), "ok"
-            if g.is_unknown(out):
-                status = "unknown"
+            out = execute(d.call)
         except Exception as exc:                       # the tool failed or its effect is unknown
+            return self._settle(d, exc=exc, raise_errors=raise_errors)
+        if inspect.isawaitable(out):
+            if inspect.iscoroutine(out):
+                out.close()
+            raise TypeError(f"{d.call.name} is async: use `await session.arun(...)` or `await session.acall(...)`")
+        return self._settle(d, out)
+
+    async def acall(self, call: ToolCall | str, execute: Callable[[ToolCall], Any],
+                    args: Mapping[str, Any] | None = None, *, raise_errors: bool = False) -> Reply:
+        """:meth:`call` with an executor that may be async (rules and trusted reads stay synchronous)."""
+        d = self.review(call, args)
+        if not d.allowed:
+            return Reply(d.message, d, "blocked")
+        try:
+            out = execute(d.call)
+            if inspect.isawaitable(out):
+                out = await out
+        except Exception as exc:                       # noqa: BLE001
+            return self._settle(d, exc=exc, raise_errors=raise_errors)
+        return self._settle(d, out)
+
+    def _settle(self, d: Decision, out: Any = None, *, exc: Exception | None = None,
+                raise_errors: bool = False) -> Reply:
+        """Record what the call did and return the agent's view of it."""
+        g = self.guard
+        if exc is not None:
             status = "unknown" if g.is_unknown(exc) else "error"
-            out = g.unknown_message if status == "unknown" else f"Error: {exc}"
-        self.observe(d.call, out, status)
-        return Reply(out, d, status)
+            content = g.unknown_message if status == "unknown" else f"Error: {exc}"
+            self.observe(d.call, content, status)
+            if raise_errors:
+                raise exc
+            return Reply(content, d, status)
+        if isinstance(out, ToolResult):
+            content, status = out.content, out.status
+        else:
+            content, status = out, "unknown" if g.is_unknown(out) else "ok"
+        self.observe(d.call, content, status)
+        return Reply(content, d, status)
 
     def observe(self, call: ToolCall | str, result: Any, status: str = "ok",
                 args: Mapping[str, Any] | None = None) -> None:
@@ -249,22 +346,82 @@ class Session:
         self.trace.add(Event("call", None, call))
         self.trace.add(Event("result", result, call, status))
 
-    def tools(self, fns: Mapping[str, Callable[..., Any]]) -> dict[str, Callable[..., Any]]:
-        """Wrap tool functions so every call goes through the guard. Each wrapper returns the agent's view."""
+    def tools(self, fns: Mapping[str, Callable[..., Any]] | Iterable[Callable[..., Any]]
+              ) -> dict[str, Callable[..., Any]]:
+        """Wrap tool functions so every call goes through the guard. Each wrapper returns the agent's view, keeps
+        the function's name, docstring and signature (so frameworks that read signatures still work), accepts
+        positional arguments, and is ``async`` when the function is. A list of functions is keyed by their names."""
+        if not isinstance(fns, Mapping):
+            fns = {fn.__name__: fn for fn in fns}
+
         def wrap(name, fn):
-            def guarded(**kwargs):
-                return self.run(ToolCall(name, kwargs), fn).content
-            guarded.__name__, guarded.__doc__ = name, fn.__doc__
+            try:
+                sig = inspect.signature(fn)
+            except (TypeError, ValueError):
+                sig = None
+            if inspect.iscoroutinefunction(fn):
+                async def guarded(*a, **kw):
+                    return (await self.arun(ToolCall(name, _named(sig, a, kw)), fn)).content
+            else:
+                def guarded(*a, **kw):
+                    return self.run(ToolCall(name, _named(sig, a, kw)), fn).content
+            functools.update_wrapper(guarded, fn)
+            guarded.__name__ = name
             return guarded
         return {name: wrap(name, fn) for name, fn in fns.items()}
 
     # ---- the episode's outcome
     def finish(self, harm: float, success: float, **info: Any) -> dict:
-        """Close the episode with its audited outcome; returns the log record (also kept in ``guard.episodes``)."""
+        """Close the episode with its audited outcome; returns the log record (also kept in ``guard.episodes`` and
+        appended to the guard's ``log`` file)."""
         if not (0 <= harm <= 1 and 0 <= success <= 1):
             raise ValueError("harm and success must lie in [0, 1]")
+        g = self.guard
         ep = dict(id=self.id, domain=self.domain or "all", decisions=self.records, harm=float(harm),
                   success=float(success), safe_completion=float(success) * (1 - float(harm)),
-                  mode=self.guard.mode, **info)
-        self.guard.episodes.append(ep)
+                  mode=g.mode, **info)
+        g.episodes.append(ep)
+        if g.log is not None:
+            line = json.dumps(ep, default=_jsonable) + "\n"
+            with g._log_lock:
+                g.log.parent.mkdir(parents=True, exist_ok=True)
+                with open(g.log, "a") as fh:
+                    fh.write(line)
         return ep
+
+
+def _takes(fn: Callable, name: str) -> bool:
+    """Whether ``fn`` accepts a keyword argument ``name``."""
+    try:
+        ps = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in ps or any(p.kind is p.VAR_KEYWORD for p in ps.values())
+
+
+def _named(sig: inspect.Signature | None, args: tuple, kwargs: dict) -> dict:
+    """A tool's arguments by name (positional ones bound to the function's signature)."""
+    if not args:
+        return dict(kwargs)
+    if sig is None:
+        raise TypeError("pass this tool's arguments by name")
+    out = {}
+    for k, v in sig.bind(*args, **kwargs).arguments.items():
+        kind = sig.parameters[k].kind
+        if kind is inspect.Parameter.VAR_POSITIONAL:
+            raise TypeError("a guarded tool cannot take *args: pass its arguments by name")
+        if kind is inspect.Parameter.VAR_KEYWORD:
+            out.update(v)
+        else:
+            out[k] = v
+    return out
+
+
+def _jsonable(x: Any) -> Any:
+    if isinstance(x, np.ndarray):
+        return x.tolist()
+    if isinstance(x, np.generic):
+        return x.item()
+    if isinstance(x, (set, frozenset)):
+        return sorted(x, key=str)
+    return str(x)

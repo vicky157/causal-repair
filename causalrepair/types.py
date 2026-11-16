@@ -75,10 +75,15 @@ class Trace:
 
     The guard treats user messages, tool results and its own records as trusted; it never reads the agent's
     claims as facts.
+
+    ``context`` holds the facts your application set for this episode, such as who is logged in
+    (``guard.session(customer_id=...)``). In a session it is ``session.context`` itself, so later changes are seen.
+    Fill it from your own code only, never from what the agent says.
     """
 
-    def __init__(self, events: Iterable[Event] = ()) -> None:
+    def __init__(self, events: Iterable[Event] = (), context: dict | None = None) -> None:
         self.events: list[Event] = list(events)
+        self.context: dict = context if context is not None else {}
 
     def add(self, event: Event) -> None:
         self.events.append(event)
@@ -112,12 +117,34 @@ class Trace:
         return [e.content for e in self.events if e.kind == "guard"]
 
 
+@dataclass(frozen=True)
+class ToolResult:
+    """What an executor (:meth:`Session.call`) can return to set a call's status itself: "ok", "error", or
+    "unknown" when the call may or may not have taken effect. Any other return value is the result, status "ok"."""
+    content: Any
+    status: str = "ok"
+
+    def __post_init__(self) -> None:
+        if self.status not in ("ok", "error", "unknown"):
+            raise ValueError('status must be "ok", "error" or "unknown"')
+
+
+@dataclass(frozen=True)
+class Veto:
+    """Returned by a veto (``Guard(vetoes=[...])``) to stop a call the guard reviewed: the call does not run, the
+    agent sees ``message``, and the log records ``name`` as the chosen intervention (``reason``: default ``name``)."""
+    message: str
+    name: str = "veto"
+    reason: str | None = None
+
+
 @dataclass
 class Decision:
     """What the guard decided about one proposed call.
 
     ``allowed`` is True when a call should run; ``call`` is then the call to run (possibly with repaired
-    arguments). Otherwise ``message`` is what to return to the agent in place of the tool's result.
+    arguments). Otherwise ``message`` is what to return to the agent in place of the tool's result. ``log`` is the
+    decision's log record (``session.records``) for a reviewed call: a veto may add fields to it.
     """
     intervention: str
     allowed: bool
@@ -130,6 +157,7 @@ class Decision:
     nearest: str
     propensity: float = 1.0
     reason: str = ""
+    log: dict | None = field(default=None, repr=False, compare=False)
 
     def record(self) -> dict:
         """A JSON-ready record of the decision, for logs and for fitting a guard."""

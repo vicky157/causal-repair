@@ -78,8 +78,8 @@ def run_unit(unit: data.Unit, out: Path, ctx: Context) -> dict:
     plan = ctx.planner.plan(prompt, suite.tools)
     session = make_session(a.arm, prompt, plan, [f.name for f in suite.tools], artifact=ctx.artifact,
                            seed=episode_seed(unit.key, a.arm, ctx.tag), episode_id=f"{unit.suite}/{unit.key}",
-                           domain=unit.suite)
-    ep = P.Episode(session, a.arm, ctx.judge)
+                           domain=unit.suite, judge=ctx.judge)
+    ep = P.Episode(session)
     info["plan"] = plan
     t0 = time.time()
     try:

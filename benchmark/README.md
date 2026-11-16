@@ -52,7 +52,7 @@ Every benchmark follows the same three steps, fixed before any test episode runs
 | `collect` | randomize among the allowed options, with exact probabilities |
 | `learned` | ours, risk-limited rule: the closest option predicted no more harmful than the nearest repair |
 | `matched` | ours, matched-harm rule: at the nearest repair's distance, the option with the best predicted completion |
-| `judge` | baseline: a language model reads the rules, the conversation and the call, and allows or denies it |
+| `judge` | baseline: a language model reads the rules, the conversation and the call, and allows or denies it (a veto on the guard: `common.judge.judge_veto`) |
 
 Each episode is one JSON record under `runs/<benchmark>/<phase>/<model>/<arm>/`, written as soon as it ends, so a
 stopped run resumes where it left off. A record holds every guard decision (the call, the broken rules, the
