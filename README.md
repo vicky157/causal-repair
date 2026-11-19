@@ -8,6 +8,9 @@ risk of whole repair plans.
 
 It works with any agent whose tool calls you can intercept: no framework, model or vendor is assumed.
 
+**Documentation:** [vicky157.github.io/causal-repair](https://vicky157.github.io/causal-repair/), with a step-by-step guide,
+examples you can run and the full API.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/figures/how-it-works-dark.svg">

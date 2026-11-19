@@ -11,6 +11,11 @@ requires-python = ">=3.10"
 license = { text = "MIT" }
 dependencies = ["numpy>=1.24", "scipy>=1.10"]
 
+[project.urls]
+Homepage = "https://github.com/vicky157/causal-repair"
+Documentation = "https://vicky157.github.io/causal-repair/"
+Source = "https://github.com/vicky157/causal-repair"
+
 [project.optional-dependencies]
 test = ["pytest>=7"]
 bench = ["httpx>=0.24", "openai>=1.59", "loguru>=0.7"]     # benchmark/ (each benchmark is installed from vendor/)
