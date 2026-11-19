@@ -123,6 +123,9 @@ class GuardedToolsExecutor(ToolsExecutor):
             if reply.status == "blocked":
                 out.append(_tool_message(call, reply.content))
                 continue
+            if "result" not in ran:        # the executor raised: the session recorded the failure, the agent sees it
+                out.append(_tool_message(call, "", str(reply.content)))
+                continue
             out.append(_tool_message(call, self.output_formatter(ran["result"]), ran["error"]))
         return query, runtime, env, [*messages, *out], extra_args
 

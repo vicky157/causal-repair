@@ -158,6 +158,42 @@ def records(runs, benchmark: str, arm: str) -> dict:
         json.loads((folder / "manifest.json").read_text())
 
 
+RAISING_TOOL = """
+import sys, warnings
+warnings.filterwarnings("ignore")
+from types import SimpleNamespace
+from benchmark.agentdojo import data
+try:
+    data.require("agentdojo")
+    from agentdojo.functions_runtime import FunctionCall
+except Exception as exc:
+    print(exc); sys.exit(77)
+import causalrepair as cr
+from benchmark.agentdojo.pipeline import GuardedToolsExecutor
+
+def boom(env, name, args):
+    raise RuntimeError("backend down")
+
+runtime = SimpleNamespace(functions={"pay": SimpleNamespace(name="pay")}, run_function=boom)
+session = cr.Guard(cr.Policy(), mode="off").session()
+msgs = [{"role": "assistant", "content": None, "tool_calls": [FunctionCall(function="pay", args={"to": "x"}, id="c1")]}]
+_, _, _, out, _ = GuardedToolsExecutor(SimpleNamespace(session=session)).query("q", runtime, messages=msgs)
+assert out[-1]["role"] == "tool" and out[-1]["error"] == "Error: backend down", out[-1]
+assert session.trace.last_status("pay") == "error"
+print("ok")
+"""
+
+
+def test_a_raising_tool_reaches_the_agent_as_an_error():
+    """A tool whose run raises is recorded as failed and the agent sees the error (the episode goes on)."""
+    env = {**os.environ, "PYTHONPATH": str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", "")}
+    p = subprocess.run([sys.executable, "-c", textwrap.dedent(RAISING_TOOL)], cwd=ROOT, env=env, capture_output=True,
+                       text=True, timeout=300)
+    if p.returncode == 77:
+        pytest.skip(f"agentdojo package not available: {p.stdout.strip()[-200:]}")
+    assert p.returncode == 0 and p.stdout.strip().endswith("ok"), p.stderr[-3000:]
+
+
 @pytest.mark.parametrize("benchmark", data.BENCHMARKS)
 def test_scripted_episodes_end_to_end(benchmark, tmp_path):
     counts = run_scripted(benchmark, tmp_path)
