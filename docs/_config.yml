@@ -1,0 +1,46 @@
+# Settings for the documentation website.
+# GitHub Pages builds the site from this folder: Settings -> Pages -> Deploy from a branch -> main, /docs.
+title: causalrepair
+description: >-
+  A guard for AI agents that use tools. It checks every tool call against your rules and
+  repairs unsafe calls instead of only blocking them.
+
+remote_theme: just-the-docs/just-the-docs@v0.10.1
+plugins:
+  - jekyll-remote-theme
+  - jekyll-relative-links
+  - jekyll-seo-tag
+
+url: "https://vicky157.github.io"
+baseurl: "/causal-repair"
+
+color_scheme: light
+search_enabled: true
+heading_anchors: true
+back_to_top: true
+back_to_top_text: "Back to top"
+
+aux_links:
+  "causalrepair on GitHub": "https://github.com/vicky157/causal-repair"
+
+gh_edit_link: true
+gh_edit_link_text: "Edit this page on GitHub"
+gh_edit_repository: "https://github.com/vicky157/causal-repair"
+gh_edit_branch: "main"
+gh_edit_source: docs
+gh_edit_view_mode: "edit"
+
+footer_content: "causalrepair is released under the MIT License."
+
+relative_links:
+  enabled: true
+  collections: false
+
+markdown: kramdown
+kramdown:
+  input: GFM
+  hard_wrap: false
+
+exclude:
+  - figures/make_figures.py
+  - figures/data.json
