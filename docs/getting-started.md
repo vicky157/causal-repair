@@ -75,7 +75,8 @@ def not_more_than_paid(call, trace):
 ```
 
 The rules are hard rules. In every mode except `off`, the guard never runs a call that breaks one of them. (`off`
-runs everything; it is only for measuring how the agent does with no guard.) See [Write a policy](policies.md)
+runs everything; it is only for measuring how the agent does with no guard. A repaired call is checked again before
+it runs, unless you turn that off with `Policy(recheck_repairs=False)`.) See [Write a policy](policies.md)
 for all the ways to write rules.
 
 ## Step 3: make a guard and a session

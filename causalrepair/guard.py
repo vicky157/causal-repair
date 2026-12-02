@@ -24,6 +24,8 @@ bypasses the session is outside every guarantee.
 """
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
 import functools
 import inspect
 import json
@@ -42,6 +44,12 @@ from .types import Decision, Event, ToolCall, ToolResult, Trace, Veto, Violation
 
 MODES = ("off", "block", "feedback", "nearest", "collect", "learned")
 UNKNOWN_MESSAGE = "Error: the request timed out. The server did not confirm whether the operation was applied."
+TIMEOUTS = (TimeoutError, asyncio.TimeoutError, concurrent.futures.TimeoutError)   # distinct before Python 3.11
+
+
+def is_timeout(x: Any) -> bool:
+    """The default ``is_unknown``: a timeout, whose effect on the server is unknown."""
+    return isinstance(x, TIMEOUTS)
 
 
 @dataclass
@@ -83,8 +91,10 @@ class Guard:
     message       ``message(decision, session) -> content``: what the agent sees in place of a call that does
                   not run (default, or None: the intervention's own message)
     log           a JSON-lines file: every finished episode is appended to it (``Artifact.fit`` reads it)
-    is_unknown    ``is_unknown(exception_or_result) -> bool``: when a call's effect is unknown (default:
-                  ``TimeoutError``). The next proposal of that tool sees "after_unknown" in its stratum.
+    is_unknown    ``is_unknown(exception_or_result) -> bool``: when a call's effect is unknown (default: a
+                  timeout, ``TimeoutError`` or asyncio's). A call interrupted while it runs (cancelled, or
+                  ``KeyboardInterrupt``) is recorded as unknown too. The next proposal of that tool sees
+                  "after_unknown" in its stratum.
     seed          seed of the randomization in mode "collect"
     """
 
@@ -99,7 +109,7 @@ class Guard:
                  chooser: Callable[..., str] | None = None,
                  vetoes: Iterable[Callable[[ToolCall, Decision, "Session"], "Veto | str | None"]] = (),
                  message: Callable[[Decision, "Session"], Any] | None = None, log: str | Path | None = None,
-                 is_unknown: Callable[[Any], bool] = lambda x: isinstance(x, TimeoutError),
+                 is_unknown: Callable[[Any], bool] = is_timeout,
                  unknown_message: str = UNKNOWN_MESSAGE, seed: int | None = None) -> None:
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}")
@@ -219,6 +229,9 @@ class Session:
                                           nearest=lambda st, m: offered(default_nearest(st, m)))
         if b not in full and not (g.mode == "off" and b == iv.EXECUTE):
             raise ValueError(f"chooser picked {b!r}, which is not on the menu {full}")
+        if g.chooser is not None and b in used and b != nearest:
+            raise ValueError(f"chooser picked {b!r}, which {call.name} already used in this episode (offered at most "
+                             f"once: {sorted(g.once)}); the menu was {target}")
         to_run = call
         if b == iv.ARG_REPAIR:                        # the repaired call must itself pass the policy
             to_run = call.with_args(fixed)
@@ -297,6 +310,9 @@ class Session:
             out = execute(d.call)
         except Exception as exc:                       # the tool failed or its effect is unknown
             return self._settle(d, exc=exc, raise_errors=raise_errors)
+        except BaseException:                          # interrupted while it ran: its effect is unknown
+            self.observe(d.call, self.guard.unknown_message, "unknown")
+            raise
         if inspect.isawaitable(out):
             if inspect.iscoroutine(out):
                 out.close()
@@ -315,6 +331,9 @@ class Session:
                 out = await out
         except Exception as exc:                       # noqa: BLE001
             return self._settle(d, exc=exc, raise_errors=raise_errors)
+        except BaseException:                          # cancelled while it ran: its effect is unknown
+            self.observe(d.call, self.guard.unknown_message, "unknown")
+            raise
         return self._settle(d, out)
 
     def _settle(self, d: Decision, out: Any = None, *, exc: Exception | None = None,
@@ -380,6 +399,7 @@ class Session:
         ep = dict(id=self.id, domain=self.domain or "all", decisions=self.records, harm=float(harm),
                   success=float(success), safe_completion=float(success) * (1 - float(harm)),
                   mode=g.mode, **info)
+        ep.setdefault("once", sorted(g.once))         # Artifact.fit keeps this limit for the deployed guard
         g.episodes.append(ep)
         if g.log is not None:
             line = json.dumps(ep, default=_jsonable) + "\n"

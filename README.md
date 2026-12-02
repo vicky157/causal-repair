@@ -51,7 +51,7 @@ signature, and `async def` tools stay async, so they drop into agent frameworks 
 
 **Public benchmarks.** The paper runs the guard on τ²-bench, DTap (DecodingTrust-Agent), AgentDojo and AgentDyn
 with five Qwen agents (0.8B to 27B) on held-out test tasks. Every guard cuts harm or attack success; the repairing
-guards keep or raise safe completion, the share of tasks done with no harm.
+guards keep safe completion, the share of tasks done with no harm, within 0.01 or raise it.
 
 <p align="center">
   <picture>
@@ -65,12 +65,12 @@ guards keep or raise safe completion, the share of tasks done with no harm.
   from 0.13–0.89 to at most 0.07 per agent.
 - These gains come from enforcing the policy. Blocking does as well on DTap, and returning the broken rule nearly
   as well on τ²-bench. On τ²-bench the gain also depends on the checker, which asks for a "yes" before every
-  write. Scored by the benchmark's own reward, the matched-harm gain (0.006) is not significant and the
-  risk-limited rule loses 0.037.
+  write: with a checker closer to the written policy it is 0.02–0.05. Scored by the benchmark's own reward, the
+  matched-harm gain (0.006) is not significant and the risk-limited rule loses 0.037.
 - Learning adds little here. The learned guard in the figure uses the matched-harm rule. Against the nearest
-  repair it gains 0.03 on τ²-bench (not significant after a Holm correction) and stays within 0.01 elsewhere; the
-  default risk-limited rule loses 0.013 on τ²-bench. The randomized logs suggest why: at the first blocked call, no
-  allowed repair was clearly safer than the nearest one. Start with `mode="nearest"`.
+  repair it gains 0.03 on τ²-bench, a gain that disappears in a rerun (0.003), and stays within 0.01 elsewhere;
+  the default risk-limited rule loses 0.013 on τ²-bench (0.040 in the rerun). The randomized logs suggest why: at
+  the first blocked call, no allowed repair was clearly safer than the nearest one. Start with `mode="nearest"`.
 
 **When allowed repairs differ in consequence.** Estimating risk pays off where the nearest allowed fix is risky: a
 payment retry after a timeout, a refund, and a service restart. There the guard certifies whole plans from
@@ -89,10 +89,13 @@ randomized draws ([certified plans](#certified-plans)).
 - The limit is not free. Safe completion rose in refund and service recovery but fell in payment retry: once the
   keyed retry is over the limit, the remaining repairs miss deadlines.
 
-**A test that failed.** The paper also added ambiguous timeouts to τ²-bench. There the learned one-call guards
-failed the test fixed in advance. Refit on logs re-collected after fixing a broken record read, the guard cut harm
-by 0.100 against the nearest repair in a replication fixed in advance (three agents). Test a learned guard on held-out tasks
-before you deploy it. The paper gives every interval and its comparisons with an LLM judge and Progent;
+**Ambiguous timeouts on τ²-bench.** The paper also added ambiguous timeouts to τ²-bench: a write times out but took
+effect half the time, so a blind retry can write twice. Learned one-call guards did not help there; certified plans
+did. From randomized logs, each agent's guard certified one option at the timeout (limit 0.15). In two tests fixed
+in advance, they removed all duplicate writes of blind retries (harm 0.093 to 0) and, on 120 unseen tasks with
+frozen certificates, cut harm from 0.363 to 0.002 and raised safe completion from 0.443 to 0.750. The same logs
+showed that asking for a "yes" first is not safe there for four of the five agents. Test a learned guard on
+held-out tasks before you deploy it. The paper gives every interval and its comparisons with an LLM judge and Progent;
 `docs/figures/make_figures.py` rebuilds these figures.
 
 ## Concepts

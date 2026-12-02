@@ -47,7 +47,7 @@ def not_more_than_paid(call, trace):
 
 def daily_limit(call, decision, session):
     """A veto: a check outside the policy. It can stop a call the guard would run, never run one it stopped."""
-    if decision.allowed and refunded_today + call.args["amount"] > DAILY_LIMIT:
+    if decision.allowed and refunded_today + decision.call.args["amount"] > DAILY_LIMIT:   # the call that would run
         return Veto(f"GUARD: not executed. This refund would pass the ${DAILY_LIMIT:.0f} daily limit. Tell the user "
                     "a colleague will follow up.", "daily_limit")
 
