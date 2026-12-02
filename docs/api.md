@@ -13,7 +13,7 @@ Everything below can be imported from `causalrepair`, except where a module name
 ```text
 Guard(policy, mode="nearest", *, artifact=None, rule="risk", verify=None, verify_source="", domain=None,
       tool_class=None, stratify=None, once=None, extra=(), options=None, design=logging_design, chooser=None,
-      vetoes=(), message=None, log=None, is_unknown=<TimeoutError check>, unknown_message=..., seed=None)
+      vetoes=(), message=None, log=None, is_unknown=is_timeout, unknown_message=..., seed=None)
 ```
 
 The settings shared by all conversations.
@@ -37,7 +37,7 @@ The settings shared by all conversations.
 | `vetoes` | your own checks: `veto(call, decision, session) -> None, Veto or str` |
 | `message` | `message(decision, session) -> content or None`: what the agent sees for a call that does not run |
 | `log` | a JSON-lines file; every finished episode is added to it |
-| `is_unknown` | `is_unknown(exception_or_result) -> bool`: when a result counts as unknown (default: a `TimeoutError`) |
+| `is_unknown` | `is_unknown(exception_or_result) -> bool`: when a result counts as unknown (default: a `TimeoutError`, including asyncio's on Python 3.10). A call interrupted while it runs (cancelled, `KeyboardInterrupt`) is also recorded as unknown, and the interruption is raised again |
 | `unknown_message` | what the agent sees after an exception that counts as unknown |
 | `seed` | the seed of the random picks in `mode="collect"` |
 
@@ -139,7 +139,7 @@ agent.
 
 | function | rule |
 |---|---|
-| `require_confirmation(tools=None, pattern=AFFIRM)` | the latest user message must say "yes" (category `confirmation`) |
+| `require_confirmation(tools=None, pattern=AFFIRM)` | the latest user message must say "yes" and not take it back (category `confirmation`) |
 | `argument_bounds(tool, arg, *, low=None, high=None, clip=False, name=None)` | a number argument must lie in `[low, high]`; `clip=True` offers the clipped value as a fix |
 | `forbid(tools, message="this tool may not be used here.", name="forbidden")` | these tools are never allowed (they must also be guarded) |
 | `must_match_request(extract, tools, keys, name="requested_only")` | the call must match a request found by `extract(trace)` in the user's messages, on these argument keys |

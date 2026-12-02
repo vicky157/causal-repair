@@ -45,7 +45,9 @@ The menu holds only the options that break no rule:
   you leave them out with `Guard(options=...)`).
 
 So whatever the guard picks, a call that breaks a rule never runs. The one exception is `mode="off"`, which runs
-every call and is only meant for measuring how the agent does with no guard.
+every call and is only meant for measuring how the agent does with no guard. (A repaired call is checked again
+before it runs. A policy built with `recheck_repairs=False` skips that check: use it only when every repair passes
+every rule by construction.)
 
 ## The nearest repair
 

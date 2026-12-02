@@ -114,7 +114,9 @@ class Policy:
 # --------------------------------------------------------------------------------------------- built-in rules
 
 def require_confirmation(tools: Iterable[str] | None = None, pattern=AFFIRM) -> Rule:
-    """The latest user message must approve the action ("yes", "go ahead", ...). Suggests confirm-first.
+    """The latest user message must approve the action ("yes", "go ahead", ...). A negated or refused approval
+    ("No, do not proceed", "I'm not sure") does not count (:func:`~causalrepair.types.affirms`). Suggests
+    confirm-first.
 
     It warns when the guard has seen no user message at all: record what the user says with ``session.user``
     (or ``adapters.sync``), or no call can ever be confirmed."""

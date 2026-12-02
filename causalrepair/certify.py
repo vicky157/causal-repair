@@ -158,7 +158,11 @@ def _extremal(values: np.ndarray, lower: np.ndarray, upper: np.ndarray, maximize
         add = np.maximum(np.minimum(remaining, upper[..., j] - p[..., j]), 0.0)
         p[..., j] += add
         remaining = remaining - add
-    return p @ values
+    if np.all(np.isfinite(values)):
+        return p @ values
+    # an infinite value (a next state with no admissible action) counts only where it gets probability
+    with np.errstate(invalid="ignore"):
+        return np.where(p > 0, p * values, 0.0).sum(-1)
 
 
 def robust_q(ev: Evidence, pi: np.ndarray):
@@ -280,8 +284,12 @@ def certify(ev: Evidence, plans: Sequence[Plan], t: int, state: State, limit: fl
 class BudgetPlanner:
     """Replanning with an inherited risk budget (Theorem 3): at (t, state, budget) an action is admissible if some
     split of the budget across its next states keeps the worst-case expected budget within it and leaves every
-    next state feasible. The planner splits the parent's slack evenly. On the data's coverage event, an episode
-    started with budget r has harm probability at most r.
+    next state feasible. Each next state gets its own smallest feasible budget plus the parent's whole slack (at
+    most 1); the worst case of their average then stays within the parent's budget. On the data's coverage event,
+    an episode started with budget r has harm probability at most r.
+
+    An action with no declared next state is never admissible, and a state with no allowed action has no feasible
+    budget (``min_budget`` is ``inf``).
 
     allowed(t, state, action): the policy's hard check (no budget can buy a forbidden action).
     """
@@ -301,9 +309,10 @@ class BudgetPlanner:
         self.W = np.zeros((T + 1, S))
         self.W[T] = m.y
         self.QW = np.full((T, S, A), np.inf)
+        proper = ev.upper.sum(-1) >= 1.0 - 1e-9     # some next state is declared: the kernel set is not empty
         for t in range(T - 1, -1, -1):
             q = _extremal(self.W[t + 1], ev.lower[t], ev.upper[t], maximize=True)
-            self.QW[t] = np.where(elig[t], q, np.inf)
+            self.QW[t] = np.where(elig[t] & proper[t], q, np.inf)
             self.W[t] = np.min(self.QW[t], axis=-1)
 
     def min_budget(self, t: int, state: State) -> float:

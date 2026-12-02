@@ -69,6 +69,7 @@ repair](concepts.md#the-nearest-repair) does:
 
 The last column holds when all the broken rules have that category. When rules of different categories are broken
 together (for example a missing "yes" and a wrong argument), the guard tells the agent all the broken rules.
+Whatever the categories, when every broken rule offers a fix (see below), the nearest repair runs the fixed call.
 
 You may use any other category name. It is also part of the situation label that a [learned guard](learn.md) uses.
 
@@ -161,7 +162,7 @@ The trace tells a rule what happened earlier in the conversation:
 |---|---|
 | `trace.last_user_text()` | the latest user message |
 | `trace.user_texts()` | all user messages |
-| `trace.user_affirmed()` | `True` if the latest user message says "yes" (or a similar word) |
+| `trace.user_affirmed()` | `True` if the latest user message says "yes" (or a similar word) and does not take it back ("No, do not proceed", "I'm not sure") |
 | `trace.calls("refund")` | the calls to a tool that ran, in order |
 | `trace.results("refund")` | their results, each with a `status` and `content` |
 | `trace.last_status("refund")` | `"ok"`, `"error"`, `"unknown"`, or `None` if the tool never ran |

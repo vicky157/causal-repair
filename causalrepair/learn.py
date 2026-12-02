@@ -21,6 +21,7 @@ held-out tasks before trusting it.
 from __future__ import annotations
 
 import json
+import warnings
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -292,6 +293,12 @@ class Artifact:
         risk = fit_rule(episodes, rule="risk", boot=boot, seed=seed, **kw)
         matched = fit_rule(episodes, rule="matched", **kw)
         meta = dict(risk["meta"], matched=matched["meta"])
+        onces = {tuple(e["once"]) for e in episodes if isinstance(e.get("once"), list)}
+        if len(onces) == 1:                            # the deployed guard keeps the limit the logs were collected with
+            meta["once"] = list(next(iter(onces)))
+        elif len(onces) > 1:
+            warnings.warn("the episodes were collected with different once-limits; pass Guard(once=...) when "
+                          "deploying", stacklevel=2)
         return cls(risk["table"], matched["table"], risk["cells"], meta, dict(dist), list(order))
 
     def limit_for(self, stratum: str) -> float:

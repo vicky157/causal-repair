@@ -73,7 +73,8 @@ def violation_class(violations: Sequence[Violation], priority: Sequence[str] = (
 def menu(call: ToolCall, violations: Sequence[Violation], *, can_verify: bool = True,
          can_repair: bool | None = None, extra: Iterable[Intervention] = (),
          options: Iterable[str] | None = None) -> list[str]:
-    """The options the policy allows for this call. Nothing on the menu ever runs a broken rule.
+    """The options the policy allows for this call. Nothing on the menu runs a call that breaks a rule: an argument
+    repair is checked again before it runs, unless ``Policy(recheck_repairs=False)``.
     ``can_repair``: whether the policy offers a repaired call (default: every broken rule offers a repair).
     ``options`` limits the built-in interventions to a subset (custom ones in ``extra`` are always kept)."""
     out = []

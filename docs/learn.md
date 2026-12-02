@@ -161,8 +161,8 @@ completion (`F_hat`). One file holds two ways to pick:
   distance that are predicted no more harmful than the nearest repair, it takes the one with the best predicted
   safe completion.
 
-An option needs at least `min_n` logged decisions (default 8) in a situation before the guard uses its numbers.
-Where the data are too thin, the guard uses the nearest repair.
+An option needs at least `min_n` logged decisions (default 8) in a situation before the guard uses its numbers;
+options with fewer are skipped. When no option on the menu has enough, the guard uses the nearest repair.
 
 ## Options of the fit
 

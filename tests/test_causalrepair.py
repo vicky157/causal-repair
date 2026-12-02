@@ -496,3 +496,84 @@ def test_openai_adapter_accepts_sdk_objects():
     sync(s, [NS(role="user", content="Refund 7, yes."), NS(role="assistant", content=None, tool_calls=[tc])])
     r = s.run(from_openai(tc), lambda order, amount: "refunded")
     assert r.status == "ok" and tool_message(tc, r) == {"role": "tool", "tool_call_id": "c1", "content": "refunded"}
+
+
+def test_a_negated_or_refused_approval_is_not_a_yes():
+    for text in ["Yes, go ahead.", "Sure, please proceed.", "No problem, go ahead.", "Yes. I don't need the receipt."]:
+        assert cr.types.affirms(text), text
+    for text in ["No, do not proceed.", "I'm not sure about this", "Don't confirm that yet", "That's not correct",
+                 "Not okay", "Absolutely not.", "Wait, is that right?", "Never confirmed that."]:
+        assert not cr.types.affirms(text), text
+        assert cr.types.AFFIRM.search(text) or text.startswith("Wait")   # the strict pattern itself is unchanged
+    s = cr.Guard(refund_policy(), mode="nearest").session()
+    s.user("No, do not proceed.")
+    assert s.review(cr.ToolCall("refund", {"order": 1, "amount": 5})).intervention == "confirm_first"
+    s.user("Yes, go ahead.")
+    assert s.review(cr.ToolCall("refund", {"order": 1, "amount": 5})).allowed
+
+
+def test_budget_planner_with_dead_ends():
+    S, A = ["ok", "dead", "harm"], ["a", "b"]
+    sample = lambda t, s, a, r: ("harm" if r.random() < .01 else "ok") if s == "ok" else s  # noqa: E731
+    succ = lambda t, s, a: ["ok", "harm"] if s == "ok" else [s]                            # noqa: E731
+    model = C.FiniteModel(S, A, 2, succ, lambda s: float(s == "harm"))
+    ev = C.Evidence.collect(model, sample, 400, np.random.default_rng(0))
+    free = C.BudgetPlanner(ev)
+    dead = C.BudgetPlanner(ev, lambda t, s, a: s != "dead")      # no action allowed at an unreachable state
+    assert dead.min_budget(0, "ok") == pytest.approx(free.min_budget(0, "ok"))
+    assert dead.admissible(0, "ok", .5) == free.admissible(0, "ok", .5) == ["a", "b"]
+    assert dead.min_budget(0, "dead") == np.inf
+    # an action with no declared next state is never admissible
+    succ2 = lambda t, s, a: [] if (s == "ok" and a == "b") else succ(t, s, a)               # noqa: E731
+    model2 = C.FiniteModel(S, A, 1, succ2, lambda s: float(s == "harm"))
+    ev2 = C.Evidence.collect(model2, sample, 200, np.random.default_rng(1),
+                             inputs=[(0, "ok", "a"), (0, "dead", "a"), (0, "harm", "a")])
+    assert C.BudgetPlanner(ev2).admissible(0, "ok", 1.0) == ["a"]
+
+
+def test_an_interrupted_call_is_recorded_as_unknown():
+    import asyncio
+    import concurrent.futures
+
+    assert cr.guard.is_timeout(asyncio.TimeoutError()) and cr.guard.is_timeout(concurrent.futures.TimeoutError())
+
+    async def cancelled(call):
+        raise asyncio.CancelledError
+
+    def interrupted(call):
+        raise KeyboardInterrupt
+
+    s = cr.Guard(refund_policy(), mode="nearest").session()
+    s.user("Yes please.")
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(s.acall("refund", cancelled, {"order": 1, "amount": 5}))
+    assert s.trace.last_status("refund") == "unknown"
+    assert s.review(cr.ToolCall("refund", {"order": 1, "amount": 5})).stratum.startswith("after_unknown")
+    s2 = cr.Guard(refund_policy(), mode="nearest").session()
+    s2.user("Yes please.")
+    with pytest.raises(KeyboardInterrupt):
+        s2.call("refund", interrupted, {"order": 1, "amount": 5})
+    assert s2.trace.last_status("refund") == "unknown"
+
+
+def test_a_chooser_cannot_repick_an_option_offered_once():
+    g = cr.Guard(cr.Policy(guarded={"refund"}).add(cr.require_confirmation()), verify=lambda c, s: "record",
+                 chooser=lambda stratum, menu, vs, s: "verify_first")
+    s = g.session()
+    s.user("refund order 1")
+    assert s.review(cr.ToolCall("refund", {"id": 1})).intervention == "verify_first"
+    with pytest.raises(ValueError, match="already used"):
+        s.review(cr.ToolCall("refund", {"id": 1}))
+
+
+def test_a_fitted_artifact_keeps_the_collection_once_limit():
+    once = ["confirm_first", "verify_first"]
+    g = cr.Guard(refund_policy(), mode="collect", verify=lambda c, s: "record", once=once, seed=0)
+    for _ in range(20):
+        s = g.session()
+        s.user("refund it")
+        s.review(cr.ToolCall("refund", {"order": 1, "amount": 5}))
+        s.finish(harm=0.0, success=1.0)
+    art = cr.Artifact.fit(g.episodes, min_n=2)
+    assert art.meta["once"] == once
+    assert cr.Guard(refund_policy(), mode="learned", artifact=art).once == set(once)

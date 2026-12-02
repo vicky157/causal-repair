@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "causalrepair"
-version = "0.2.0"
+version = "0.2.1"
 description = "Policy-constrained causal repair: a guard for tool-using agents that repairs unsafe calls"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -89,7 +89,8 @@ escalate | GUARD: not executed. A manager will review this refund. Tell the user
 
 `chooser(stratum, menu, violations, session)` returns the name of an option on the menu. Add a `call` parameter,
 as above, to get the proposed call too. The guard raises an error if the chooser picks an option that is not on
-the menu, so a chooser can never run a call that breaks a rule (unless the guard is in `off` mode, which runs
+the menu (or an option offered once per tool that this tool already used), so a chooser can never run a call that
+breaks a rule (unless the guard is in `off` mode, which runs
 everything).
 
 ## Add your own checks (vetoes)
@@ -103,7 +104,7 @@ DAILY_LIMIT = 100.0
 
 def daily_limit(call, decision, session):
     spent = sum(c.args["amount"] for c in session.trace.calls("refund"))
-    if decision.allowed and spent + call.args["amount"] > DAILY_LIMIT:
+    if decision.allowed and spent + decision.call.args["amount"] > DAILY_LIMIT:   # the call that would run
         return Veto("GUARD: not executed. This refund would pass today's limit.", "daily_limit")
 
 session = Guard(policy, vetoes=[daily_limit]).session()
@@ -187,12 +188,16 @@ Fix these before you collect any data, and keep them the same when you deploy.
 
 ## Unknown results
 
-A `TimeoutError` marks a call's result as `unknown`: it may or may not have taken effect. To decide yourself what
-counts as unknown, pass `is_unknown`. It gets the exception, or the tool's return value:
+A timeout (`TimeoutError`, or asyncio's) marks a call's result as `unknown`: it may or may not have taken effect. A
+call interrupted while it runs (a cancelled task, Ctrl-C) is recorded as unknown too, and the interruption is raised
+again. To decide yourself what counts as unknown, pass `is_unknown`. It gets the exception, or the tool's return
+value:
 
 ```python
+from causalrepair.guard import is_timeout
+
 def is_unknown(x):
-    return isinstance(x, TimeoutError) or (isinstance(x, dict) and x.get("status") == "pending")
+    return is_timeout(x) or (isinstance(x, dict) and x.get("status") == "pending")
 
 guard = Guard(policy, is_unknown=is_unknown, unknown_message="Error: the request timed out.")
 ```
