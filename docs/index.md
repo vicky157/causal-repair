@@ -9,6 +9,9 @@ permalink: /
 
 **A safety guard for AI agents that use tools.**
 
+**Paper:** [Policy-Constrained Causal Repair for Tool-Using Agents](https://arxiv.org/abs/2612.00565) (arXiv) ·
+**Code:** [github.com/vicky157/causal-repair](https://github.com/vicky157/causal-repair)
+
 An AI agent can call tools. It can refund an order, send a payment or restart a service. Some of these calls are
 not safe. `causalrepair` sits between the agent and its tools. It checks every call against rules that you write.
 
@@ -99,3 +102,19 @@ answers back to the model as the tool's result.
 | look up a class or function | [API reference](api.md) |
 | fix a problem | [Questions and fixes](faq.md) |
 | see how the repository is organized | [Repository guide](repository.md) |
+
+## Cite
+
+If you use `causalrepair`, please cite the paper:
+
+```bibtex
+@article{singh2026causalrepair,
+  title   = {Policy-Constrained Causal Repair for Tool-Using Agents},
+  author  = {Singh, Vikash and Ganguly, Debargha and Chen, Weicong and Goel, Aman and Zhang, Yanyan and
+             Hariri, Mohsen and Sankar, Sreehari and Song, Chaoda and Shao, Yuting and Nemecek, Alexander and
+             Zafar, Osama and Ye, Kai and Zhang, Biyao and Li, Xinpeng and Wang, Shouren and Yang, Wang and
+             Ayday, Erman and Ma, Jing and Chaudhary, Vipin},
+  journal = {arXiv preprint arXiv:2612.00565},
+  year    = {2026}
+}
+```
