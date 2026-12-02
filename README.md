@@ -1,4 +1,15 @@
-# causalrepair
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/images/logo-dark.svg">
+    <img alt="causalrepair" src="docs/assets/images/logo-light.svg" width="360">
+  </picture>
+</h1>
+
+<p align="center">
+  <a href="https://arxiv.org/abs/2612.00565"><b>Paper</b></a> ·
+  <a href="https://vicky157.github.io/causal-repair/"><b>Project page</b></a> ·
+  <a href="https://vicky157.github.io/causal-repair/getting-started.html"><b>Documentation</b></a>
+</p>
 
 A guard for tool-using agents. It sits in front of your agent's tools, checks every proposed call against a
 trusted policy, and **repairs** the call instead of only blocking it: it fixes an argument, asks for an
@@ -7,9 +18,6 @@ learns which allowed repair is safest in each situation; in a finite, resettable
 risk of whole repair plans.
 
 It works with any agent whose tool calls you can intercept: no framework, model or vendor is assumed.
-
-**Documentation:** [vicky157.github.io/causal-repair](https://vicky157.github.io/causal-repair/), with a step-by-step guide,
-examples you can run and the full API.
 
 <p align="center">
   <picture>
@@ -65,12 +73,12 @@ guards keep safe completion, the share of tasks done with no harm, within 0.01 o
   from 0.13–0.89 to at most 0.07 per agent.
 - These gains come from enforcing the policy. Blocking does as well on DTap, and returning the broken rule nearly
   as well on τ²-bench. On τ²-bench the gain also depends on the checker, which asks for a "yes" before every
-  write: with a checker closer to the written policy it is 0.02–0.05. Scored by the benchmark's own reward, the
+  write: with a checker closer to the written policy it is 0.041. Scored by the benchmark's own reward, the
   matched-harm gain (0.006) is not significant and the risk-limited rule loses 0.037.
 - Learning adds little here. The learned guard in the figure uses the matched-harm rule. Against the nearest
   repair it gains 0.03 on τ²-bench, a gain that disappears in a rerun (0.003), and stays within 0.01 elsewhere;
-  the default risk-limited rule loses 0.013 on τ²-bench (0.040 in the rerun). The randomized logs suggest why: at
-  the first blocked call, no allowed repair was clearly safer than the nearest one. Start with `mode="nearest"`.
+  the default risk-limited rule loses 0.013 on τ²-bench. The randomized logs suggest why: at the first blocked
+  call, no allowed repair was clearly safer than the nearest one. Start with `mode="nearest"`.
 
 **When allowed repairs differ in consequence.** Estimating risk pays off where the nearest allowed fix is risky: a
 payment retry after a timeout, a refund, and a service restart. There the guard certifies whole plans from
@@ -91,12 +99,11 @@ randomized draws ([certified plans](#certified-plans)).
 
 **Ambiguous timeouts on τ²-bench.** The paper also added ambiguous timeouts to τ²-bench: a write times out but took
 effect half the time, so a blind retry can write twice. Learned one-call guards did not help there; certified plans
-did. From randomized logs, each agent's guard certified one option at the timeout (limit 0.15). In two tests fixed
-in advance, they removed all duplicate writes of blind retries (harm 0.093 to 0) and, on 120 unseen tasks with
-frozen certificates, cut harm from 0.363 to 0.002 and raised safe completion from 0.443 to 0.750. The same logs
-showed that asking for a "yes" first is not safe there for four of the five agents. Test a learned guard on
-held-out tasks before you deploy it. The paper gives every interval and its comparisons with an LLM judge and Progent;
-`docs/figures/make_figures.py` rebuilds these figures.
+did. From randomized logs, each agent's guard certified one option at the timeout (limit 0.15). In a test fixed
+in advance, they removed all 56 duplicate writes of blind retries in 600 test episodes and raised safe completion
+from 0.728 to 0.807. The same logs showed that asking for a "yes" first is not safe there for four of the five
+agents. Test a learned guard on held-out tasks before you deploy it. The paper gives every interval and its
+comparisons with an LLM judge and Progent; `docs/figures/make_figures.py` rebuilds these figures.
 
 ## Concepts
 
@@ -291,3 +298,17 @@ pip install -e ".[test]" && pytest
 The library was also checked against the code that produced the paper's numbers: identical bounds, selection,
 budgets and fitted artifacts, and every frozen artifact's recorded choices. That check needs the experiment code
 and results, so it is not part of this package.
+
+## Citation
+
+```bibtex
+@article{singh2026causalrepair,
+  title   = {Policy-Constrained Causal Repair for Tool-Using Agents},
+  author  = {Singh, Vikash and Ganguly, Debargha and Chen, Weicong and Goel, Aman and Zhang, Yanyan and
+             Hariri, Mohsen and Sankar, Sreehari and Song, Chaoda and Shao, Yuting and Nemecek, Alexander and
+             Zafar, Osama and Ye, Kai and Zhang, Biyao and Li, Xinpeng and Wang, Shouren and Yang, Wang and
+             Ayday, Erman and Ma, Jing and Chaudhary, Vipin},
+  journal = {arXiv preprint arXiv:2612.00565},
+  year    = {2026}
+}
+```

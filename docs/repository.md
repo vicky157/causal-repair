@@ -29,7 +29,7 @@ causal-repair/
 │   ├── fit.py               fit and freeze a learned guard
 │   └── summarize.py         harm and safe completion for each guard setting
 ├── tests/                   tests of the library and of the benchmark code
-├── docs/                    this website, and the figures of the README
+├── docs/                    this website, the figures of the README, and the logo
 ├── pyproject.toml           package settings
 └── README.md                a short overview
 ```
@@ -67,6 +67,13 @@ Google Chrome and `pip install pymupdf`. The numbers of the paper that two of th
 
 ```bash
 python docs/figures/make_figures.py
+```
+
+`docs/figures/make_logo.py` builds the logo in `docs/assets/images/`: the mark, the mark with the name for light and
+dark backgrounds, and the icons for the browser tab. It needs the same tools.
+
+```bash
+python docs/figures/make_logo.py
 ```
 
 ## This website

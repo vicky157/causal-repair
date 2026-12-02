@@ -14,13 +14,17 @@ plugins:
 url: "https://vicky157.github.io"
 baseurl: "/causal-repair"
 
-color_scheme: light
+logo: "/assets/images/logo-light.svg"
+favicon_ico: "/assets/images/favicon.ico"
+
+color_scheme: causalrepair         # light, with the logo's blue (_sass/color_schemes/causalrepair.scss)
 search_enabled: true
 heading_anchors: true
 back_to_top: true
 back_to_top_text: "Back to top"
 
 aux_links:
+  "Paper": "https://arxiv.org/abs/2612.00565"
   "causalrepair on GitHub": "https://github.com/vicky157/causal-repair"
 
 gh_edit_link: true
@@ -43,4 +47,5 @@ kramdown:
 
 exclude:
   - figures/make_figures.py
+  - figures/make_logo.py
   - figures/data.json
