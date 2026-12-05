@@ -15,7 +15,7 @@ A guard for tool-using agents. It sits in front of your agent's tools, checks ev
 trusted policy, and **repairs** the call instead of only blocking it: it fixes an argument, asks for an
 explicit yes, shows the agent a trusted record to check, or returns the broken rule. With randomized logs it
 learns which allowed repair is safest in each situation; in a finite, resettable environment it certifies the
-risk of whole repair plans.
+risk of whole repair plans, and in an open-ended one it certifies the options at a recurring decision.
 
 It works with any agent whose tool calls you can intercept: no framework, model or vendor is assumed.
 
@@ -79,6 +79,11 @@ guards keep safe completion, the share of tasks done with no harm, within 0.01 o
   repair it gains 0.03 on τ²-bench, a gain that disappears in a rerun (0.003), and stays within 0.01 elsewhere;
   the default risk-limited rule loses 0.013 on τ²-bench. The randomized logs suggest why: at the first blocked
   call, no allowed repair was clearly safer than the nearest one. Start with `mode="nearest"`.
+- A fifth benchmark, CAR-bench (an in-car assistant), was held out from development. There the nearest repair ran
+  no call that breaks a checked rule, against 21.8% of unguarded episodes, and raised reward by 0.044, partly
+  because the benchmark tests some of the same rules.
+- LLM judges reading the written policy do not enforce it reliably: on τ²-bench, a Qwen3.8-27B judge let 18–73% of
+  forbidden calls run, and gpt-oss-120b, from another model family, 17–65%.
 
 **When allowed repairs differ in consequence.** Estimating risk pays off where the nearest allowed fix is risky: a
 payment retry after a timeout, a refund, and a service restart. There the guard certifies whole plans from
@@ -97,13 +102,30 @@ randomized draws ([certified plans](#certified-plans)).
 - The limit is not free. Safe completion rose in refund and service recovery but fell in payment retry: once the
   keyed retry is over the limit, the remaining repairs miss deadlines.
 
-**Ambiguous timeouts on τ²-bench.** The paper also added ambiguous timeouts to τ²-bench: a write times out but took
-effect half the time, so a blind retry can write twice. Learned one-call guards did not help there; certified plans
-did. From randomized logs, each agent's guard certified one option at the timeout (limit 0.15). In a test fixed
-in advance, they removed all 56 duplicate writes of blind retries in 600 test episodes and raised safe completion
-from 0.728 to 0.807. The same logs showed that asking for a "yes" first is not safe there for four of the five
-agents. Test a learned guard on held-out tasks before you deploy it. The paper gives every interval and its
-comparisons with an LLM judge and Progent; `docs/figures/make_figures.py` rebuilds these figures.
+**Ambiguous timeouts on τ²-bench** (newer than arXiv v1). We also added ambiguous timeouts to τ²-bench: a write
+times out but took effect half the time, so a blind retry can write twice. At the first repeat of a timed-out
+write, the guard chooses among four options: let the retry run, ask the user first, show the agent the record, or
+check the record and block a repeat that would write twice. Each agent's guard certified its option from randomized
+logs (limit 0.15, [one decision](#one-decision-from-randomized-episodes)); learned one-call guards had not helped
+there.
+
+- In a test fixed in advance on the benchmark's test tasks, certified plans removed all 56 duplicate writes of
+  blind retries and raised safe completion from 0.728 to 0.807. With the certificates frozen, on 120 telecom tasks
+  no earlier run had used, they cut harm from 0.363 to 0.002 and raised safe completion from 0.443 to 0.750; a third
+  test with new faults replicated both (harm 0.338 to 0, safe completion 0.467 to 0.760). Every option stayed
+  within its bound.
+- Asking is not enforcing. One paragraph in the agent's instructions, telling it to read the record before
+  repeating a timed-out write, helped only the agents that followed it. For those it did about as well as the
+  plan (for one agent, better); the two smallest agents still repeated most writes that had taken effect. Pooled over
+  five agents, certified plans had 0.122 less harm and 0.108 more safe completion than the prompt. Under an LLM judge
+  (Qwen3.8-27B or gpt-oss-120b), agents repeated about 80% of such writes.
+- The same pipeline carried over to gpt-oss-120b, from another model family: its logs ruled out the retry and
+  asking first, and its certified plan cut harm from 0.358 to 0 on unseen tasks.
+
+A fixed check-then-act rule would have served every agent here; certification is what showed, before deployment,
+that it was safe and that asking the user first was not, for every agent except Qwen3.8-27B. Test a guard on held-out tasks before you deploy it. The
+paper gives every interval and its comparisons with LLM judges and Progent; `docs/figures/make_figures.py` rebuilds
+these figures.
 
 ## Concepts
 
@@ -276,6 +298,31 @@ Each plan is certified, exceeds the limit, or unresolved. `BudgetPlanner` keeps 
 replans. The guarantees need the assumptions in `certify.py`'s docstring (independent randomized draws, a state
 that holds what matters, the same environment at deployment, complete mediation).
 
+### One decision, from randomized episodes
+
+Without a resettable model (an open-ended benchmark, live traffic), you can still certify the options at one
+decision that recurs, such as the first repeat of a timed-out write. Let the guard draw one option uniformly at the
+episode's first such decision and apply it whenever the decision comes back; then count, per option, the episodes
+that drew it and how many of them ended in harm:
+
+```python
+from causalrepair.certify import decision_certificate
+
+cert = decision_certificate(["retry", "confirm", "verify", "check"],
+                            draws={"retry": 113, "confirm": 114, "verify": 108, "check": 117},
+                            harms={"retry": 43, "confirm": 45, "verify": 1, "check": 0},
+                            limit=0.15, distance={"retry": 0, "confirm": 2, "verify": 2, "check": 2},
+                            completion={"retry": 0.35, "confirm": 0.32, "verify": 0.50, "check": 0.59})
+cert.selected, cert.certified        # ('check', True): both checks are certified; checking first completes more
+cert.options["retry"].design_valid   # 0.539: blind retry is far above the limit
+```
+
+The counts are gpt-oss-120b's at a τ²-bench timeout. The design-valid bound, m · U with U the upper end of the
+two-sided Clopper-Pearson interval at `beta / m` over all M episodes that reached the decision, uses only the
+randomization: with probability at least `1 - beta / 2`, it holds for all options at once and for the logged
+decisions whatever the tasks were (the docstring gives the one condition on M it checks). With no
+certified option the guard keeps the closest one and records that it has no guarantee.
+
 ## Examples
 
 `examples/01_quickstart.py` (no data), `02_learn_from_logs.py` (collect, fit, deploy: double charges 0.195 to
@@ -284,10 +331,11 @@ that holds what matters, the same environment at deployment, complete mediation)
 
 ## Benchmarks
 
-`benchmark/` runs the paper's experiments on τ²-bench, DecodingTrust-Agent, AgentDojo and AgentDyn with this
-library: data loading for each benchmark, its policy, the hook in front of the agent's tool calls, collect → fit →
-test runners, and a replay that checks every recorded decision of the paper against the library. See
-`benchmark/README.md`.
+`benchmark/` runs the paper's experiments on τ²-bench, DecodingTrust-Agent, AgentDojo and AgentDyn, and the newer
+CAR-bench test, with this library: data loading for each benchmark, its policy, the hook in front of the agent's
+tool calls, collect → fit → test runners, and a replay that checks every recorded decision of the paper against the
+library. It also runs the certified timeout plans on τ²-bench (randomized collection, certificate, the 120 unseen
+tasks, the prompt baseline, a gpt-oss-120b agent and judge). See `benchmark/README.md`.
 
 ## Tests
 

@@ -1,6 +1,6 @@
 """What a guard can do with a proposed call, and how far each option moves from the proposal.
 
-Built-in interventions (names match the paper and the released logs):
+Built-in interventions (names match the paper and its logs):
 
     execute        run the call as proposed                                    distance 0
     arg_repair     run it with repaired arguments (only when every rule broken

@@ -277,3 +277,26 @@ BudgetPlanner(ev, allowed=None)
 
 Keep a risk budget while the agent replans. Methods: `min_budget(t, state)`, `admissible(t, state, budget)`, and
 `split(t, state, action, budget)` (the budget for each next state). See [Certified plans](certify.md).
+
+```text
+decision_certificate(menu, draws, harms, limit, beta=0.05, *, distance=None, completion=None, fallback=None,
+                     bound="design_valid") -> DecisionCertificate
+```
+
+Certify one recurring decision from randomized episodes: `draws[o]` episodes reached the decision and drew option
+`o`, and `harms[o]` of them ended in harm. `distance` is each option's distance from the agent's proposal (default
+0), `completion` an estimate that breaks ties between certified options (then menu order), and `fallback` the option
+used when none is certified (default: the closest). `bound` is `"design_valid"` (m · U(X_o; M) from all M episodes;
+holds for the logged decisions whatever the tasks) or `"fixed_in_advance"` (Clopper-Pearson at `beta / m` on each
+option's own draws). An option missing from `draws` or `harms` counts 0; a key that is not on the menu raises
+`ValueError`. An option that was never drawn is never certified, nothing is certified when the Hoeffding condition
+fails, and draw counts that are unlikely under uniform randomization raise a warning.
+
+`DecisionCertificate` has `selected`, `certified` (`False`: the fallback, with no guarantee), `bound`, `options`
+(each an `OptionBound` with `draws`, `harms`, `harm`, `distance`, `completion`, `design_valid`, `fixed_lower`,
+`fixed_upper`, `design_status` and `fixed_status`), `reached` (M), `limit`, `beta`, `level` (`beta / m`),
+`hoeffding_ok`, `hoeffding_min_cdf`, `reason`, `order`, `statuses`, `certified_options` and `upper(name)`.
+
+- `clopper_pearson(k, n, level) -> (lower, upper)`: the two-sided interval at error level `level`.
+- `hoeffding_condition(reached, options, beta) -> (ok, smallest tail)`: whether the design-valid bound holds for
+  this number of decisions. See [One decision](certify.md#one-decision-from-randomized-episodes).

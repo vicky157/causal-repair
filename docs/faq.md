@@ -67,6 +67,15 @@ No. Every mode picks from the menu, and the menu holds only options that break n
 chooses **which** allowed option to use. Only `mode="off"` runs calls that break rules (it is meant for
 measuring a baseline).
 
+## Why not just tell the agent to check before it retries?
+
+You can, and an agent that follows the instruction will often do well. But an instruction is a request, not a
+guarantee. In the paper's timeout test on τ²-bench, one paragraph in the agent's instructions ("read the record
+before you call the same tool again") helped only the agents that followed it; the two smallest agents still
+repeated most of the writes that had already gone through. A guard enforces the step whether or not the agent
+follows it, and a [decision certificate](certify.md#one-decision-from-randomized-episodes) tells you, from
+randomized logs, which step is safe enough.
+
 ## Can text in a tool result or a web page trick the guard?
 
 The guard trusts only the user's messages, the tool results it recorded and its own records. `sync` reads only
