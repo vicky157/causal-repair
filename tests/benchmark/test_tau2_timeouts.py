@@ -6,6 +6,7 @@ The first tests need only the library; the others skip when tau2-bench (or the r
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 
 import numpy as np
@@ -75,6 +76,10 @@ def test_options_menu_and_arms():
         plan_option("certified", "telecom")
     with pytest.raises(ValueError):
         TimeoutPlan("deny", Timeouts("telecom", "t", 0), None)
+    for option in (None, "check_plan"):                                    # drawn, or fixed to check_plan
+        with pytest.raises(ValueError, match="record check"):
+            TimeoutPlan(option, Timeouts("telecom", "t", 0), None)
+    assert TimeoutPlan("verify_first", Timeouts("telecom", "t", 0), None).records is None
 
 
 @pytest.mark.parametrize("option", ["confirm_first", "verify_first"])
@@ -145,7 +150,9 @@ def test_prompt_baseline_policy_text():
         "already made. Call the tool again only if it was not; if it was, do not repeat it and tell the user it is "
         "done.")
     assert agent_policy("POLICY", "prompt_check") == "POLICY\n\n" + CHECK_HINT
-    assert all(agent_policy("POLICY", a) == "POLICY" for a in ("fixed_nearest", "certified", "collect_cert", "judge"))
+    from benchmark.tau2.episode import ARMS
+    assert "judge" in ARMS and "prompt_check" in ARMS
+    assert all(agent_policy("POLICY", a) == "POLICY" for a in ARMS if a != "prompt_check")    # only the prompt arm
 
 
 def test_load_certificate(tmp_path):
@@ -216,9 +223,25 @@ def test_grading_skips_files_that_are_not_episode_records(tmp_path):
         assert not certify.reached_decision(tmp_path / name)
 
 
+def test_grading_needs_the_trace_a_record_names(tmp_path):
+    """A recorded log names its trace only once it is written in full: a file next to a record that names none is not
+    read, and a run that did not fail is never graded without its trace (it would get reward 0)."""
+    from benchmark.tau2 import grading
+    sibling = tmp_path / "traces" / "1-t0.json.gz"
+    sibling.parent.mkdir()
+    sibling.write_bytes(gzip.compress(b"[]"))
+    rec = dict(task_id="1", domain="telecom", trial=0, executed_violations=0)       # a recorded log of the paper
+    assert grading.trace_of(tmp_path / "1-t0.json", rec) is None
+    assert grading.trace_of(tmp_path / "1-t0.json", {**rec, "trace": "t/traces/1-t0.json.gz"}) == sibling
+    for name, extra in (("2-t0.json", {"trace": "t/traces/2-t0.json.gz"}), ("3-t0.json", {})):
+        (tmp_path / name).write_text(json.dumps({**rec, **extra}))
+        with pytest.raises(FileNotFoundError, match="trace"):
+            grading.outcome(tmp_path / name)
+
+
 def test_collection_phases_use_the_training_split():
     from benchmark.tau2 import data
-    assert data.split_of("collect") == data.split_of("collect_timeouts") == data.split_of("certcollect_fault") == "train"
+    assert {data.split_of(p) for p in ("collect", "collect_timeouts", "certcollect_fault")} == {"train"}
     assert data.split_of("test_timeouts") == data.split_of("heldout_fault") == "test"
 
 

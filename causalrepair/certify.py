@@ -326,13 +326,16 @@ def hoeffding_condition(reached: int, options: int, beta: float) -> tuple[bool, 
     Each option's harm count is a sum of M independent Bernoulli variables with mean at most 1/m. Hoeffding (1956):
     P(X <= c) is at most the binomial's when c <= M * mean - 1, so the Clopper-Pearson upper bound keeps its level
     wherever its rejection region lies there. That holds if Binomial(M, (k+1)/M)(X <= k) > beta / (2m) for every k
-    with (k+1)/M <= 1/m."""
+    with (k+1)/M <= 1/m.
+
+    With fewer decisions than options (M < m) no count lies in that range, and m * U(X; M) is at least 1 anyway, so
+    nothing could be certified: the condition is reported as failing."""
     if options < 1:
         raise ValueError("need at least one option")
-    if reached <= 0:
+    if reached < options:
         return False, 0.0
     from scipy.stats import binom
-    worst = min(float(binom.cdf(k, reached, (k + 1) / reached)) for k in range(max(1, reached // options)))
+    worst = min(float(binom.cdf(k, reached, (k + 1) / reached)) for k in range(reached // options))
     return worst > beta / options / 2, worst
 
 

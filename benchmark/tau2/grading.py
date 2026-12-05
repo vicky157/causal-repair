@@ -8,7 +8,8 @@ Records written by ``benchmark.tau2.run`` are graded this way while they run, so
 they are (an unscored record is left out). The paper's recorded logs were graded afterwards from their traces, and
 :func:`outcome` grades them the same way: the reward by tau2's lenient replay of the recorded trace (0 for an episode
 whose run failed), and the duplicates by replaying the episode's executed writes on a fresh environment, counting the
-accepted repeats of an accepted timed-out write.
+accepted repeats of an accepted timed-out write. Only a run that failed before its trace was written may lack a
+trace (reward 0); for any other record a missing trace raises FileNotFoundError rather than grading it as reward 0.
 """
 from __future__ import annotations
 
@@ -24,15 +25,18 @@ _TASKS: dict = {}
 
 
 def trace_of(path: Path, rec: dict) -> Path | None:
-    """The message trace of a recorded episode: next to the record under traces/, else where the record says."""
+    """The message trace of a recorded episode: next to the record under traces/, else where the record says; None
+    if the record names no trace or it is not found. The paper's runner named a trace only after writing it in full,
+    so a file next to a record that names none is not a complete trace of that record's run."""
+    if not rec.get("trace"):
+        return None
     path = Path(path)
     near = path.parent / "traces" / (path.stem + ".json.gz")
     if near.exists():
         return near
-    if rec.get("trace"):
-        for base in (path.parents[1], ROOT / "results"):
-            if (base / rec["trace"]).exists():
-                return base / rec["trace"]
+    for base in (path.parents[1], ROOT / "results"):
+        if (base / rec["trace"]).exists():
+            return base / rec["trace"]
     return None
 
 
@@ -115,7 +119,11 @@ def accepted_duplicates(rec: dict, messages: list[dict], task, events: list[dict
 def released_outcome(path: Path, rec: dict) -> dict | None:
     """Grade a record of the paper's recorded logs from its trace (see the module docstring)."""
     trace = trace_of(path, rec)
-    messages = load_trace(trace) if trace is not None and rec.get("trace") else None
+    if trace is None and (rec.get("trace") or not rec.get("error")):
+        why = f"its trace {rec['trace']} is missing" if rec.get("trace") else "it names no trace"
+        raise FileNotFoundError(f"{path}: {why}; a recorded log is graded from its trace (in traces/ next to it), "
+                                "and only a run that failed before its trace was written goes without one")
+    messages = load_trace(trace) if trace is not None else None
     task = task_of(path, rec)
     reward = 0.0 if rec.get("error") or messages is None else lenient_reward(rec, messages, task)
     events = rec.get("fault_events", [])

@@ -125,11 +125,14 @@ class TimeoutPlan:
     """One episode's plan at the timeout decision: the guard's chooser and its veto (see the module docstring).
 
     ``option``: the option to apply, or None to draw one uniformly at the episode's first decision (arm
-    collect_cert), with the guard's seeded random generator. ``records``: the episode's record check (check_plan)."""
+    collect_cert), with the guard's seeded random generator. ``records``: the episode's record check, which
+    check_plan uses; it may be None only when the option is fixed to another one."""
 
-    def __init__(self, option: str | None, timeouts: Timeouts, records: RecordCheck):
+    def __init__(self, option: str | None, timeouts: Timeouts, records: RecordCheck | None):
         if option is not None and option not in OPTIONS:
             raise ValueError(f"option must be one of {OPTIONS}")
+        if records is None and option in (None, "check_plan"):
+            raise ValueError("a plan that can apply check_plan needs the episode's record check (records)")
         self.fixed, self.timeouts, self.records = option, timeouts, records
         self.option: str | None = None           # the episode's option, set at its first decision
         self.probability = 1.0                   # the probability it was drawn with

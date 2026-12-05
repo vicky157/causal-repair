@@ -89,7 +89,7 @@ def replay(path: Path, artifacts: dict) -> list[dict]:
 
     rec = json.loads(path.read_text())
     arm = arm_of(rec)
-    trace_file = trace_of(path, rec) if rec.get("trace") else None
+    trace_file = trace_of(path, rec)
     if arm is None or trace_file is None:
         return []
     domain = rec["domain"]

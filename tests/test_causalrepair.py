@@ -672,3 +672,5 @@ def test_clopper_pearson_and_hoeffding_condition():
     ok, worst = C.hoeffding_condition(452, 4, 0.05)
     assert ok and worst == pytest.approx(0.36747, abs=1e-5)
     assert C.hoeffding_condition(0, 4, 0.05) == (False, 0.0)
+    assert C.hoeffding_condition(3, 4, 0.05) == (False, 0.0)                  # fewer decisions than options
+    assert all(4 * C.clopper_pearson(0, n, 0.05 / 4)[1] >= 1 for n in (1, 2, 3))  # nothing was certifiable there
