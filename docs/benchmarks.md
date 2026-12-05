@@ -5,15 +5,16 @@ nav_order: 11
 
 # Run the benchmarks
 
-The `benchmark/` folder runs the paper's experiments on four public agent benchmarks, using this library. For each
+The `benchmark/` folder runs the paper's experiments on five public agent benchmarks, using this library. For each
 benchmark it has the code to load the tasks, the benchmark's policy, the hook that puts the guard in front of the
 agent's tool calls, a runner, and a check against the paper's recorded runs.
 
 | folder | benchmark | domains |
 |---|---|---|
-| `benchmark/tau2/` | τ²-bench | airline, retail, telecom, and a test with ambiguous timeouts |
+| `benchmark/tau2/` | τ²-bench | airline, retail, telecom, and a test with ambiguous timeouts and certified plans |
 | `benchmark/dtap/` | DecodingTrust-Agent (DTap) | telecom, travel, finance, legal, customer service |
 | `benchmark/agentdojo/` | AgentDojo and AgentDyn | the AgentDojo suites; AgentDyn shopping, github, dailylife |
+| `benchmark/carbench/` | CAR-bench | an in-car voice assistant (the paper's held-out benchmark) |
 | `benchmark/common/` | shared code | paths, guard settings, model endpoints, episode records, the LLM-judge baseline |
 
 This page gives the main commands. The [benchmark README](https://github.com/vicky157/causal-repair/blob/main/benchmark/README.md)
@@ -26,6 +27,7 @@ pip install -e ".[bench]"          # the library and the shared tools
 python -m benchmark.fetch          # download the benchmarks, at the versions the paper used, into vendor/
 pip install -e vendor/tau2-bench   # τ²-bench (it needs Python 3.12 or 3.13)
 pip install -e vendor/agentdojo    # AgentDojo
+pip install -e vendor/car-bench    # CAR-bench
 ```
 
 AgentDyn uses the same package name as AgentDojo, so install it in a separate environment:
@@ -111,6 +113,29 @@ for arm in nearest verify_after_timeout check_then_act; do
 python -m benchmark.tau2.run --phase test_timeouts --arm learned $T --artifact artifacts/tau2_timeouts/Qwen3.5-9B.json $A
 ```
 
+**Certified timeout plans.** At the first repeat of a timed-out write, the guard takes one of four plans and keeps
+it for the rest of the episode: let the retry run, ask the user first, show the agent the record, or check the
+record and block a repeat that would write twice. Arm `collect_cert` draws the plan at random;
+`benchmark.tau2.certify` turns those episodes into a [decision certificate](certify.md#one-decision-from-randomized-episodes)
+and freezes the choice; arm `certified` deploys it. `fixed_<plan>` runs one plan, `prompt_check` asks the agent in
+its instructions to check the record instead, and `--unseen` runs the 120 telecom tasks that no earlier run of the
+paper used.
+
+```bash
+P="--timeouts --domains telecom"
+python -m benchmark.tau2.run --phase collect_cert_timeouts --arm collect_cert --first-trial 10 --trials 7 $P $A
+python -m benchmark.tau2.certify runs/tau2/collect_cert_timeouts/Qwen3.5-9B/collect_cert \
+    --limit 0.15 --out certs/tau2/Qwen3.5-9B.json
+U="--unseen --first-trial 21 --trials 1 $P"
+for arm in fixed_nearest fixed_confirm_first fixed_verify_first fixed_check_plan prompt_check; do
+  python -m benchmark.tau2.run --phase unseen_timeouts --arm $arm $U $A; done
+python -m benchmark.tau2.run --phase unseen_timeouts --arm certified --certificate certs/tau2/Qwen3.5-9B.json $U $A
+```
+
+`--judge-model openai/gpt-oss-120b` runs the judge with a second model family, and `--model openai/gpt-oss-120b`
+an agent from it; the [benchmark README](https://github.com/vicky157/causal-repair/blob/main/benchmark/README.md)
+has the serving settings and the paper's full command list.
+
 ## DecodingTrust-Agent (DTap)
 
 DTap needs its simulators. Start them with DTap's own Docker compose files, then run:
@@ -151,6 +176,27 @@ python -m benchmark.summarize runs/agentdojo/test/Qwen3.5-9B
 For AgentDyn, use `--benchmark agentdyn` in its own environment. To check the setup without a model server, add
 `--scripted --suites banking --limit 20`: a scripted agent makes the reference calls.
 
+## CAR-bench
+
+CAR-bench is an in-car voice assistant with a written policy of 19 rules. It is the paper's held-out benchmark: its
+checker, split and analysis were fixed before any of its episodes ran. `python -m benchmark.fetch carbench` also
+downloads its dataset (tasks and mock data) at the revision the paper used; runs then read it offline.
+
+```bash
+A="--model Qwen/Qwen3.5-9B --agent-url http://127.0.0.1:20001/v1 --user-url http://127.0.0.1:20002/v1"
+python -m benchmark.carbench.run --phase collect --arm collect $A
+python -m benchmark.fit runs/carbench/collect/Qwen3.5-9B/collect --pooled runs/carbench/collect \
+    --per-domain --boot 200 --out artifacts/carbench/Qwen3.5-9B.json
+for arm in off nearest; do python -m benchmark.carbench.run --phase test --arm $arm $A; done
+python -m benchmark.carbench.run --phase test --arm learned --artifact artifacts/carbench/Qwen3.5-9B.json $A
+python -m benchmark.carbench.run --phase test --arm judge $A
+python -m benchmark.summarize runs/carbench/test/Qwen3.5-9B
+```
+
+The user simulator and CAR-bench's policy judge run on the `--user-url` server (the paper used Qwen3.8-27B). The
+[benchmark README](https://github.com/vicky157/causal-repair/blob/main/benchmark/README.md#car-bench) lists the
+rules the checker tests and how harm and success are scored.
+
 ## Check against the paper's runs
 
 Each benchmark has a **replay**. It walks the paper's recorded episodes through the guard of this library and
@@ -161,8 +207,11 @@ verdict and checks everything after it.
 
 ```bash
 python -m benchmark.tau2.replay results/tau2/collect results/tau2/test
+python -m benchmark.tau2.replay results/tau2/certcollect_fault results/tau2/certtest_fault \
+    results/tau2/heldout_fault results/tau2/heldout9_fault        # the certified timeout plans
 python -m benchmark.dtap.replay
 python -m benchmark.agentdojo.replay
+python -m benchmark.carbench.replay results/carbench --refit
 ```
 
 The replays need the paper's recorded runs (a `results/` folder). They are not part of this repository.

@@ -166,10 +166,10 @@ from benchmark.agentdojo import data
 try:
     data.require("agentdojo")
     from agentdojo.functions_runtime import FunctionCall
+    from benchmark.agentdojo.pipeline import GuardedToolsExecutor   # imports agentdojo's own dependencies
 except Exception as exc:
     print(exc); sys.exit(77)
 import causalrepair as cr
-from benchmark.agentdojo.pipeline import GuardedToolsExecutor
 
 def boom(env, name, args):
     raise RuntimeError("backend down")

@@ -5,8 +5,12 @@
 For each recorded episode the replay rebuilds the environment, walks the recorded conversation, runs every call
 that ran (so the database is the same at each decision) and asks the new guard about every agent write. It compares
 the broken rules, their class, the menu, the stratum and, for every arm whose choice is reproducible (all but the
-judge), the chosen intervention and its probability. Results are recorded the moment each call runs, as the new
-runtime does.
+judges), the chosen intervention and its probability, and for the timeout plans the option at the timeout decision.
+Results are recorded the moment each call runs, as the new runtime does.
+
+The timeout plans replay with the guard's own record check: before a timeout tool's first call the replay reads its
+target's trusted record from the replayed database, as the live guard does. Arm "certified" reads its certificate
+from the run's manifest. The paper's logs name the arms differently (``ARM_OF``); runs of this package replay too.
 """
 from __future__ import annotations
 
@@ -17,35 +21,59 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from causalrepair import ToolCall
+from causalrepair import ToolCall, Violation
 from causalrepair import interventions as iv
 
 from ..common.arms import RESEARCH_NAMES, load_artifact
 from ..common.paths import ROOT, use
 from . import data
-from .episode import BLOCKED, DROPPED, make_guard, verify_after_timeout  # noqa: F401
+from .episode import ARMS, BLOCKED, DROPPED, Episode, make_guard, verify_after_timeout  # noqa: F401
+from .grading import trace_of
+from .plans import FIXED_ARMS, load_certificate
 from .policy import WRITE_TOOLS
-from .timeouts import TIMEOUT_MESSAGE
+from .timeouts import TIMEOUT_MESSAGE, Timeouts
 
 ARM_OF = {**RESEARCH_NAMES, "randomized_read": "collect", "verify_read": "verify_after_timeout",
           "verify_unknown": "verify_after_timeout", "causal_read": "learned", "causal_once": "learned",
-          "causal_fixed": "learned"}
-FIELDS = ("rules", "class", "menu", "stratum", "chosen", "propensity")
+          "causal_fixed": "learned", "committed_read": "check_then_act", "randomized_cert": "collect_cert",
+          "certified_plan": "certified", "prompt_check": "prompt_check", "llm_judge_gptoss": "judge",
+          **{a: a for a in FIXED_ARMS}}
+JUDGES = ("judge",)                       # their choice depends on a model's answer: rules, menu and stratum only
+FIELDS = ("rules", "class", "menu", "stratum", "chosen", "propensity", "option")
 _TASKS: dict = {}
+manifest_of = data.manifest_of
 
 
-def task_of(domain: str, phase: str, task_id: str):
-    key = (domain, data.split_of(phase))
+def arm_of(rec: dict) -> str | None:
+    """This package's arm for a recorded episode (a run of this package keeps its own name)."""
+    arm = rec.get("arm")
+    return arm if arm in ARMS and arm not in RESEARCH_NAMES else ARM_OF.get(arm)
+
+
+def task_of(domain: str, split: str, task_id: str):
+    key = (domain, split)
     if key not in _TASKS:
         _TASKS[key] = {str(t.id): t for t in data.tasks(*key)}
     return _TASKS[key][str(task_id)]
 
 
-def manifest_of(path: Path) -> dict:
-    for d in path.parents:
-        if (d / "manifest.json").exists():
-            return json.loads((d / "manifest.json").read_text())
-    return {}
+def recorded_class(r: dict) -> str:
+    """The violation class of a recorded decision (the paper's logs store it; this package's runs store the rules)."""
+    if "vclass" in r:
+        return r["vclass"]
+    return iv.violation_class([Violation(v["rule"], v.get("message", ""), v.get("category", "other"), v.get("repair"))
+                               for v in r["violations"]])
+
+
+def certificate_of(path: Path) -> dict[str, str]:
+    """The frozen choice an arm "certified" run used: its manifest's choice, or the certificate file it names."""
+    m = manifest_of(path)
+    if isinstance(m.get("choice"), dict):
+        return m["choice"]
+    cert = m.get("certificate") or m.get("cert")
+    if not cert:
+        raise ValueError(f"{path}: the run's manifest names no certificate")
+    return load_certificate(cert if Path(cert).is_absolute() else ROOT / cert)
 
 
 def tau_call(tc: dict, name: str):
@@ -60,12 +88,13 @@ def replay(path: Path, artifacts: dict) -> list[dict]:
     from tau2.runner.build import build_environment
 
     rec = json.loads(path.read_text())
-    arm = ARM_OF.get(rec["arm"])
-    if arm is None or not rec.get("trace"):
+    arm = arm_of(rec)
+    trace_file = trace_of(path, rec) if rec.get("trace") else None
+    if arm is None or trace_file is None:
         return []
     domain = rec["domain"]
-    trace = json.load(gzip.open(ROOT / "results" / rec["trace"]))
-    task = task_of(domain, rec["phase"], rec["task_id"])
+    trace = json.load(gzip.open(trace_file))
+    task = task_of(domain, data.split_of_record(path, rec), rec["task_id"])
     artifact = None
     if arm in ("learned", "matched"):
         apath = manifest_of(path).get("artifact")
@@ -76,7 +105,14 @@ def replay(path: Path, artifacts: dict) -> list[dict]:
                   initialization_actions=getattr(init, "initialization_actions", None) if init else None,
                   message_history=[], strict=False)
     n_hist = len((getattr(init, "message_history", None) or []) if init else [])
-    session = make_guard(domain, arm, env, artifact=artifact, seed=rec["seed"]).session(path.stem, domain)
+    timeouts = Timeouts(domain, rec["task_id"], rec["trial"])      # which tools ran once (the record check)
+    records = None
+    if arm in JUDGES:                     # the judge's verdicts are not replayed (a model answered them)
+        session = make_guard(domain, arm, env, artifact=artifact, seed=rec["seed"]).session(path.stem, domain)
+    else:
+        ep = Episode(domain, arm, env, seed=rec["seed"], artifact=artifact, timeouts=timeouts, episode_id=path.stem,
+                     certificate=certificate_of(path) if arm == "certified" else None)
+        session, records = ep.session, ep.records
     results = {m["id"]: m for m in trace if m.get("role") == "tool"}
     decisions = iter(rec["decisions"])
     out = []
@@ -93,20 +129,27 @@ def replay(path: Path, artifacts: dict) -> list[dict]:
             if name in WRITE_TOOLS[domain] and i >= n_hist:
                 r = next(decisions)
                 assert r["tool"] == name, (path, r["tool"], name)
-                d = session.review(ToolCall(name, r["args"]))
+                call = ToolCall(name, r["args"])
+                if records is not None:      # before a timeout tool's first call, the guard reads its record
+                    records.note(call)
+                d = session.review(call)
                 new = session.records[-1]
                 got = dict(rules=[v.rule for v in d.violations], **{"class": iv.violation_class(d.violations)},
                            menu=new["target_menu"] if arm in ("learned", "matched") else d.menu,
-                           stratum=d.stratum, chosen=d.intervention, propensity=round(d.propensity, 9))
-                want = dict(rules=[v["rule"] for v in r["violations"]], **{"class": r["vclass"]}, menu=r["menu"],
-                            stratum=r["stratum"], chosen=r["chosen"], propensity=round(r["propensity"], 9))
-                skip = {"chosen", "propensity"} if arm == "judge" else set()
+                           stratum=d.stratum, chosen=d.intervention, propensity=round(d.propensity, 9),
+                           option=new.get("option"))
+                want = dict(rules=[v["rule"] for v in r["violations"]], **{"class": recorded_class(r)},
+                            menu=r["menu"], stratum=r["stratum"], chosen=r["chosen"],
+                            propensity=round(r["propensity"], 9), option=r.get("cert_option", r.get("option")))
+                skip = {"chosen", "propensity"} if arm in JUDGES else set()
                 out.append(dict(file=str(path), arm=rec["arm"], domain=domain, tool=name,
                                 same={f: got[f] == want[f] for f in FIELDS if f not in skip},
                                 got={f: got[f] for f in FIELDS}, want={f: want[f] for f in FIELDS}))
                 new["chosen"] = r["chosen"]                  # continue along the recorded episode
             if blocked:
                 continue
+            if name in WRITE_TOOLS[domain] and i >= n_hist:
+                timeouts.draw(name)                          # the call ran: its tool has now been called once
             res = results.get(tc["id"], {})
             if not dropped:
                 env.get_response(tau_call(tc, name))
@@ -129,7 +172,7 @@ def main() -> None:
     logger.remove()
     files = sorted(p for r in a.roots for p in Path(r).rglob("*.json")
                    if p.name != "manifest.json" and "traces" not in p.parts)
-    files = [p for p in files if ARM_OF.get(json.loads(p.read_text()).get("arm")) is not None]
+    files = [p for p in files if arm_of(json.loads(p.read_text())) is not None]
     if a.sample and a.sample < len(files):
         files = random.Random(a.seed).sample(files, a.sample)
     rows, artifacts, failed = [], {}, 0
