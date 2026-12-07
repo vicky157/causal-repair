@@ -12,8 +12,6 @@ permalink: /
 **Paper:** [Policy-Constrained Causal Repair for Tool-Using Agents](https://arxiv.org/abs/2612.00565) (arXiv) ·
 **Code:** [github.com/vicky157/causal-repair](https://github.com/vicky157/causal-repair)
 
-![The guard checks every branch of each repair plan, uses randomized trials to bound the risk of harm, and enforces the closest plan within the risk limit.](causal-repair-method.gif)
-
 An AI agent can call tools. It can refund an order, send a payment or restart a service. Some of these calls are
 not safe. `causalrepair` sits between the agent and its tools. It checks every call against rules that you write.
 

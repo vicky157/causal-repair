@@ -12,21 +12,26 @@ decision of the episode; every other call gets the nearest repair.
                    tool's first call (the timed-out call took effect), else the nearest repair
 
 Arms (all need ``--timeouts``):
-    collect_cert    draw the option uniformly (probability 1/4) at the first decision, with the episode's seed: the
-                    randomized collection that certifies the decision (``python -m benchmark.tau2.certify``)
+    collect_cert    draw the option uniformly (probability 1/4) at the first decision, with the episode's own plan seed
+                    (``data.plan_seed``, recorded as ``plan_seed``): the randomized collection that certifies the
+                    decision (``python -m benchmark.tau2.certify``). The paper's collection drew with the guard's
+                    generator instead (seeded with the episode seed), and its logs replay that way
     fixed_<option>  apply one option: fixed_nearest, fixed_confirm_first, fixed_verify_first, fixed_check_plan
     certified       apply the option a frozen certificate chose for the episode's domain (``--certificate``)
     prompt_check    the guard of fixed_nearest, plus one paragraph at the end of the agent's policy (``CHECK_HINT``)
                     that asks it to read the record before repeating a write that timed out: a prompt-only baseline
 
 Each decision records the episode's option (``option``) and the probability it was drawn with (``propensity``; 1 for
-a fixed option). The check of check_plan is the one of the hand-written reference arm ``check_then_act``.
+a fixed option), and a drawn option its seed (``plan_seed``). The check of check_plan is the one of the hand-written
+reference arm ``check_then_act``.
 """
 from __future__ import annotations
 
 import json
 from pathlib import Path
 from typing import Callable, Mapping
+
+import numpy as np
 
 from causalrepair import Decision, Session, ToolCall, Veto, Violation
 from causalrepair import interventions as iv
@@ -125,15 +130,18 @@ class TimeoutPlan:
     """One episode's plan at the timeout decision: the guard's chooser and its veto (see the module docstring).
 
     ``option``: the option to apply, or None to draw one uniformly at the episode's first decision (arm
-    collect_cert), with the guard's seeded random generator. ``records``: the episode's record check, which
-    check_plan uses; it may be None only when the option is fixed to another one."""
+    collect_cert). ``seed``: the draw's own seed (``data.plan_seed``); without one the plan draws with the guard's
+    seeded generator, as the paper's collection did. ``records``: the episode's record check, which check_plan uses;
+    it may be None only when the option is fixed to another one."""
 
-    def __init__(self, option: str | None, timeouts: Timeouts, records: RecordCheck | None):
+    def __init__(self, option: str | None, timeouts: Timeouts, records: RecordCheck | None, seed: int | None = None):
         if option is not None and option not in OPTIONS:
             raise ValueError(f"option must be one of {OPTIONS}")
         if records is None and option in (None, "check_plan"):
             raise ValueError("a plan that can apply check_plan needs the episode's record check (records)")
         self.fixed, self.timeouts, self.records = option, timeouts, records
+        self.seed = seed if option is None else None
+        self.rng = np.random.default_rng(seed) if self.seed is not None else None
         self.option: str | None = None           # the episode's option, set at its first decision
         self.probability = 1.0                   # the probability it was drawn with
         self.given: set = set()                  # (option, tool): confirm-first and verify-first already given
@@ -146,7 +154,8 @@ class TimeoutPlan:
             return nearest
         if self.option is None:                  # the episode's first decision: draw or take the option
             if self.fixed is None:
-                self.option = OPTIONS[int(session.guard.rng.integers(len(OPTIONS)))]
+                rng = self.rng if self.rng is not None else session.guard.rng
+                self.option = OPTIONS[int(rng.integers(len(OPTIONS)))]
                 self.probability = 1.0 / len(OPTIONS)
             else:
                 self.option = self.fixed
@@ -161,6 +170,8 @@ class TimeoutPlan:
             return None
         decision.propensity = self.probability
         decision.log.update(option=self.option, propensity=self.probability)
+        if self.seed is not None:
+            decision.log["plan_seed"] = self.seed
         if self.option == "check_plan":
             changed, now = self.records.changed(call)
             if changed:

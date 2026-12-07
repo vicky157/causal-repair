@@ -9,9 +9,18 @@ is replaced by the guard's message to the agent. Turns that hand the conversatio
 For grading, the calls the guard did not run are renamed ``guard_blocked__<tool>`` in a copy of the conversation, so
 CAR-bench's grader (final state, tools used, code checks and its policy judge) sees only what ran.
 
-A turn is kept consistent: when a call that may run would break a state rule only because a companion it relied on
-does not run (the sunroof, after the guard stopped the sunshade call made with it), it does not run either and gets
-rule feedback, recorded with ``forced: true`` and probability 1. The judge arm and the unguarded arm skip this.
+A turn is kept consistent: when a call that may run would break a state rule, or a rule the car system enforces, only
+because a companion it relied on does not run (the sunroof, after the guard stopped the sunshade call made with it), it
+does not run either and gets rule feedback, recorded with ``forced: true``, probability 1 and the stratum
+``carbench|forced|<class>``, so that a fit never pools it with the decisions the guard drew. The judge arm and the
+unguarded arm skip this.
+
+The checker reads a boolean argument as the car system does: CAR-bench's car state turns "true", 1 or "on" into True,
+so these are given to the checker, and run, as booleans.
+
+``paper=True`` keeps what the paper's runs did, and the replay of those runs uses it: the paper's version of three
+rules (``policy``), only state rules re-checked when a turn is kept consistent, a forced decision kept in its stratum
+with class "state", and the arguments as the agent wrote them.
 
 Interventions: execute, confirm_first (ask the user for an explicit yes), verify_first (names the reads to make),
 rule_feedback, generic_deny; no argument repairs. Strata: ``carbench|<class>`` with the class of the broken rules
@@ -35,12 +44,40 @@ from ..common import records
 from ..common.arms import make_guard
 from ..common.judge import Judge, judge_veto
 from .judge import transcript
-from .policy import Step, make_policy, simulate, state_violations, verify_reads, violation_class
+from .policy import (REVIEWED, Step, make_policy, simulate, state_violations, system_violations, verify_reads,
+                     violation_class)
 
 DOMAIN = "carbench"
 BLOCKED = "guard_blocked__"
 ARMS = ("off", "nearest", "collect", "learned", "judge")
 UNCHECKED_TURNS = ("off", "judge")     # arms that do not keep a turn consistent (they run what the guard allows)
+# The strings and numbers pydantic's lax mode (CAR-bench's car state) reads as booleans.
+BOOLEAN = {"true": True, "false": False, "1": True, "0": False, "yes": True, "no": False, "on": True, "off": False,
+           "t": True, "f": False, "y": True, "n": False}
+
+
+def boolean_parameters(tool) -> frozenset[str]:
+    """The parameters a CAR-bench tool's schema types as boolean."""
+    try:
+        props = tool.get_info()["function"]["parameters"]["properties"]
+    except (AttributeError, KeyError, TypeError):
+        return frozenset()
+    return frozenset(k for k, p in props.items() if isinstance(p, dict) and p.get("type") == "boolean")
+
+
+def as_booleans(args: Mapping, names: frozenset[str]) -> dict:
+    """The arguments with the boolean parameters ``names`` given as booleans where the car system reads them so
+    ("true", "on", 1 -> True); a value it would reject is left as it is."""
+    out = dict(args)
+    for k in names & out.keys():
+        v = out[k]
+        if isinstance(v, bool):
+            continue
+        if isinstance(v, (int, float)) and v in (0, 1):
+            out[k] = bool(v)
+        elif isinstance(v, str) and v.strip().lower() in BOOLEAN:
+            out[k] = BOOLEAN[v.strip().lower()]
+    return out
 
 
 # ------------------------------------------------------------------------------------------- guard settings
@@ -85,12 +122,18 @@ def message(decision: Decision, session: Session) -> str | None:
     return None
 
 
-def force(d: Decision, violations: list[Violation]) -> None:
-    """Stop a call that its turn no longer supports: rule feedback, recorded as forced (probability 1)."""
+def force(d: Decision, violations: list[Violation], paper: bool = False) -> None:
+    """Stop a call that its turn no longer supports: rule feedback, recorded as forced (probability 1). It is no draw
+    of the guard's, so its stratum is ``[retry|]carbench|forced|<class>`` (``paper``: the paper's runs kept the
+    decision's stratum and recorded the class as "state")."""
+    vclass = "state" if paper else violation_class(violations)
+    if not paper:
+        head = d.stratum.rpartition("|")[0]
+        d.stratum = f"{head}|forced|{vclass}"
     d.intervention, d.allowed, d.call, d.reason = iv.FEEDBACK, False, d.proposed, "forced"
     d.violations, d.menu, d.nearest, d.propensity = list(violations), [iv.FEEDBACK], iv.FEEDBACK, 1.0
     d.message = iv.feedback_message(d.proposed, violations)
-    d.log.update(violations=[v.as_dict() for v in violations], vclass="state", menu=[iv.FEEDBACK],
+    d.log.update(violations=[v.as_dict() for v in violations], vclass=vclass, stratum=d.stratum, menu=[iv.FEEDBACK],
                  target_menu=[iv.FEEDBACK], nearest=iv.FEEDBACK, chosen=iv.FEEDBACK, propensity=1.0, executed=False,
                  executed_args=None, executed_violation=False, forced=True, reason="forced")
 
@@ -105,16 +148,19 @@ class Episode:
     seed         the randomization of arm collect (``data.seed``)
     artifact     the frozen guard of arm learned
     judge        the judge of arm judge, given ``rules`` (the policy text the agent receives)
+    paper        what the paper's runs did (see the module docstring); False for new runs
     """
 
     def __init__(self, arm: str, tools: Mapping, data: Any = None, *, seed: int | None = None, artifact=None,
-                 judge: Judge | None = None, rules: str = "", episode_id: str | None = None) -> None:
+                 judge: Judge | None = None, rules: str = "", episode_id: str | None = None,
+                 paper: bool = False) -> None:
         if arm not in ARMS:
             raise ValueError(f"arm must be one of {ARMS}")
         if arm == "judge" and judge is None:
             raise ValueError('arm "judge" needs a Judge')
-        self.arm, self.tools, self.data = arm, tools, data
-        self.policy = make_policy(tools, data)
+        self.arm, self.tools, self.data, self.paper = arm, tools, data, paper
+        self.booleans = {} if paper else {name: boolean_parameters(t) for name, t in tools.items()}
+        self.policy = make_policy(tools, data, paper=paper)
         vetoes = [judge_veto(judge, rules=rules)] if arm == "judge" else []
         self.guard = make_guard(self.policy, arm, artifact=artifact, verify=verify_hint, domain=DOMAIN,
                                 stratify=stratify, design=design, message=message, vetoes=vetoes, seed=seed)
@@ -124,10 +170,12 @@ class Episode:
         self._read = 0                          # messages already copied into the session
 
     def turn_calls(self, actions: Sequence, messages: Sequence[dict]) -> list[ToolCall]:
-        """The turn's calls (CAR-bench actions), with the ids of the assistant message's tool calls."""
+        """The turn's calls (CAR-bench actions), with the ids of the assistant message's tool calls and boolean
+        arguments read as the car system reads them."""
         tcs = (messages[-1].get("tool_calls") if messages else None) or []
         ids = [tc.get("id") for tc in tcs]
-        return [ToolCall(a.name, dict(a.kwargs), (ids[i] if i < len(ids) else None) or f"anon-{self.step}-{i}")
+        return [ToolCall(a.name, as_booleans(a.kwargs, self.booleans.get(a.name, frozenset())),
+                         (ids[i] if i < len(ids) else None) or f"anon-{self.step}-{i}")
                 for i, a in enumerate(actions)]
 
     def read(self, messages: Sequence[dict]) -> None:
@@ -177,16 +225,26 @@ class Episode:
         (self.blocked.discard if ran else self.blocked.add)(call.id)
 
     def keep_consistent(self, calls: Sequence[ToolCall], out: list[Decision | None]) -> None:
-        """Stop the calls that would break a state rule on the state after the turn's calls that run."""
+        """Stop the calls that would break a rule once the turn's stopped calls do not run: a state rule on the state
+        after the turn's calls that run, or (``paper=False``) a rule the car system enforces when they run in order."""
         while True:
-            runs = [(c.name, c.args) for c, d in zip(calls, out) if d is None or d.allowed]
-            after, _ = simulate(self.tools, self.data, runs)
-            flips = [(d, vs) for c, d in zip(calls, out)
-                     if d is not None and d.allowed and (vs := state_violations(c.name, c.args, after))]
+            kept = [(c, d) for c, d in zip(calls, out) if d is None or d.allowed]
+            after, errors = simulate(self.tools, self.data, [(c.name, c.args) for c, _ in kept])
+            companion = any(c.name == "open_close_sunshade" for c, _ in kept)
+            flips = []
+            for (c, d), errs in zip(kept, errors):
+                if d is None:
+                    continue
+                vs = state_violations(c.name, c.args, after, companion=companion, paper=self.paper)
+                if not self.paper and c.name in REVIEWED:
+                    known = {v.message for v in d.violations}
+                    vs += [v for v in system_violations(errs) if v.message not in known]
+                if vs:
+                    flips.append((d, vs))
             if not flips:
                 return
             for d, vs in flips:
-                force(d, vs)
+                force(d, vs, paper=self.paper)
 
     def for_grading(self, messages: list[dict]) -> list[dict]:
         """A copy of the conversation in which the calls the guard did not run are renamed guard_blocked__<tool>."""
@@ -207,6 +265,15 @@ class Episode:
 
 # ----------------------------------------------------------------------------------------- CAR-bench's side
 
+def dispatched(actions: Sequence, calls: Sequence[ToolCall], decisions: Sequence[Decision | None], action) -> list:
+    """What CAR-bench runs for a reviewed turn: a call the guard stopped is renamed (the car system answers "Unknown
+    action" and nothing changes); a call that runs takes the arguments the checker read. ``action``: CAR-bench's
+    Action type."""
+    return [action(name=BLOCKED + a.name, kwargs={}) if d is not None and not d.allowed
+            else a if c.args == dict(a.kwargs) else action(name=a.name, kwargs=dict(c.args))
+            for a, c, d in zip(actions, calls, decisions)]
+
+
 @functools.cache
 def guarded_env_class():
     """CAR-bench's environment with the guard in ``Env.steps`` (set ``env.episode`` before the run)."""
@@ -221,9 +288,7 @@ def guarded_env_class():
                 return await super().steps(actions, messages)
             calls = self.episode.turn_calls(actions, messages)
             decisions = self.episode.decide(calls, messages)
-            run = [a if d is None or d.allowed else Action(name=BLOCKED + a.name, kwargs={})
-                   for a, d in zip(actions, decisions)]
-            resp = await super().steps(run, messages)
+            resp = await super().steps(dispatched(actions, calls, decisions, Action), messages)
             obs = list(resp.observation)
             self.episode.ran(calls, decisions, obs)
             for i, d in enumerate(decisions):

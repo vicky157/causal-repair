@@ -39,6 +39,7 @@ menu and records the decision as uncertified (no guarantee).
 from __future__ import annotations
 
 import math
+import numbers
 import warnings
 from dataclasses import dataclass, field
 from enum import Enum
@@ -304,9 +305,18 @@ def certify(ev: Evidence, plans: Sequence[Plan], t: int, state: State, limit: fl
 BOUNDS = ("design_valid", "fixed_in_advance")
 
 
+def whole(value, what: str) -> int:
+    """A count as an int: an int, or a float or numpy number with no fractional part. Anything else (a rate such as
+    0.9, a string, a bool, NaN) raises ``ValueError`` rather than being truncated to other evidence."""
+    if isinstance(value, bool) or not isinstance(value, numbers.Real) or not float(value).is_integer():
+        raise ValueError(f"{what} must be a whole number (a count of decisions, not a rate), not {value!r}")
+    return int(value)
+
+
 def clopper_pearson(k: int, n: int, level: float) -> tuple[float, float]:
     """The two-sided Clopper-Pearson interval at error level ``level`` for ``k`` events in ``n`` trials ((0, 1)
     when ``n`` is 0)."""
+    k, n = whole(k, "the number of events"), whole(n, "the number of trials")
     if not (0 <= k <= n):
         raise ValueError("need 0 <= k <= n")
     if not 0 < level < 1:
@@ -330,6 +340,7 @@ def hoeffding_condition(reached: int, options: int, beta: float) -> tuple[bool, 
 
     With fewer decisions than options (M < m) no count lies in that range, and m * U(X; M) is at least 1 anyway, so
     nothing could be certified: the condition is reported as failing."""
+    reached, options = whole(reached, "the number of decisions"), whole(options, "the number of options")
     if options < 1:
         raise ValueError("need at least one option")
     if reached < options:
@@ -405,8 +416,9 @@ def decision_certificate(menu: Sequence[str], draws: Mapping[str, int], harms: M
     fallback    the option used when none is certified (default: the closest option, first in menu order)
     bound       which bound decides: "design_valid" (default) or "fixed_in_advance"
 
-    Keys that are not on the menu raise ``ValueError``, so a misspelled option cannot pass as one with no harm. An
-    option that was never drawn is never certified, nothing is certified when the Hoeffding condition fails, and a
+    Keys that are not on the menu raise ``ValueError``, so a misspelled option cannot pass as one with no harm, and
+    so do counts that are not whole numbers (rates passed for counts). An option that was never drawn is never
+    certified, nothing is certified when the Hoeffding condition fails, and a
     warning is raised when the draw counts are unlikely under uniform randomization, which the bound assumes.
     """
     menu = list(menu)
@@ -424,8 +436,8 @@ def decision_certificate(menu: Sequence[str], draws: Mapping[str, int], harms: M
         unknown = sorted(map(str, set(counts) - set(menu)))
         if unknown:
             raise ValueError(f"{name} names options that are not on the menu {menu}: {unknown}")
-    n = {o: int(draws.get(o, 0)) for o in menu}
-    x = {o: int(harms.get(o, 0)) for o in menu}
+    n = {o: whole(draws.get(o, 0), f"draws[{o!r}]") for o in menu}
+    x = {o: whole(harms.get(o, 0), f"harms[{o!r}]") for o in menu}
     if any(n[o] < 0 or not 0 <= x[o] <= n[o] for o in menu):
         raise ValueError("need 0 <= harms <= draws for every option")
     if fallback is None:

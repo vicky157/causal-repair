@@ -7,7 +7,9 @@
     python -m benchmark.tau2.run --phase test --arm learned --artifact artifacts/tau2/Qwen3.5-9B.json ...
 
 Each episode writes runs/tau2/<phase>/<model>/<arm>/<domain>/<task>-t<trial>.json and its full message trace next
-to it under traces/. A stopped run resumes: scored episodes are skipped, unscored ones run again. ``--timeouts`` adds
+to it under traces/. A stopped run resumes: scored episodes are skipped, unscored ones run again. It resumes only
+under the settings it started with (``RUN_SETTINGS``; for arm certified, the certificate's choice): with other
+ones, use another phase name. ``--timeouts`` adds
 the ambiguous timeouts (use phases such as collect_timeouts and test_timeouts, and the arms verify_after_timeout and
 check_then_act for the hand-written references).
 
@@ -38,7 +40,7 @@ from ..common.arms import load_artifact
 from ..common.judge import Judge
 from ..common.llm import JUDGE_MODEL, USER_MODEL, Endpoint
 from ..common.paths import use
-from ..common.records import dump, episode, finished, run_dir, run_jobs
+from ..common.records import check_resume, dump, episode, finished, run_dir, run_jobs
 from . import data
 from .audit import audit_state, episode_harm
 from .episode import ARMS, TIMEOUT_ARMS, Episode, guarded_orchestrator
@@ -46,6 +48,9 @@ from .plans import CHECK_HINT, PLAN_ARMS, agent_policy, load_certificate
 from .timeouts import Timeouts
 
 EPISODE_FAILURES = ("ContextWindowExceededError",)     # errors that are the episode's outcome, not a failed run
+# Settings that change what an episode does: a stopped run resumes only under the same ones.
+RUN_SETTINGS = ("arm", "model", "user_model", "judge_model", "artifact", "choice", "timeouts", "p_fault", "p_commit",
+                "once", "thinking", "max_tokens", "max_steps", "unseen", "split")
 
 
 def run_episode(domain: str, task, trial: int, a, agent: Endpoint, user: Endpoint, artifact, judge,
@@ -63,13 +68,16 @@ def run_episode(domain: str, task, trial: int, a, agent: Endpoint, user: Endpoin
                          llm="openai/" + agent.model, llm_args=agent.litellm_args())
     llm_user = build_user("user_simulator", env, task, llm="openai/" + user.model, llm_args=user.litellm_args())
     timeouts = Timeouts(domain, task.id, trial, a.p_fault, a.p_commit) if a.timeouts else None
+    p_seed = data.plan_seed(domain, task.id, trial) if a.arm == "collect_cert" else None
     ep = Episode(domain, a.arm, env, seed=seed, artifact=artifact, judge=judge, timeouts=timeouts,
                  episode_id=f"{domain}-{task.id}-t{trial}", once=a.once.split(",") if a.once else None,
-                 certificate=getattr(a, "choice", None))
+                 certificate=getattr(a, "choice", None), plan_seed=p_seed)
     orch = guarded_orchestrator()(domain=domain, agent=llm_agent, user=llm_user, environment=env, task=task,
                                   max_steps=a.max_steps, max_errors=10, seed=seed, timeout=a.timeout, episode=ep)
     info = dict(task_id=str(task.id), trial=trial, arm=a.arm, model=agent.model, seed=seed, phase=a.phase,
                 timeouts=bool(a.timeouts), once=sorted(ep.guard.once))
+    if p_seed is not None:
+        info["plan_seed"] = p_seed
     t0, reward, audit = time.time(), 0.0, None
     try:
         sim = orch.run()
@@ -161,6 +169,7 @@ def main() -> None:
     jobs = [(d, t, tr, a, agent, user, artifact, judge, base / d / f"{t.id}-t{tr}.json")
             for d, t, tr in data.units(a.domains.split(","), a.phase, a.trials, a.first_trial, ids, a.limit,
                                        split=split if a.unseen else None)]
+    check_resume(base, dict(vars(a), split=split, judge_model=a.judge_model if judge else None), RUN_SETTINGS)
     jobs = [j for j in jobs if not finished(j[-1])]
     rev = subprocess.run(["git", "-C", str(tau2_dir), "rev-parse", "HEAD"], capture_output=True, text=True).stdout
     dump(base / "manifest.json", dict(vars(a), split=split, user_model=a.user_model,

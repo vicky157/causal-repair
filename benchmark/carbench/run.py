@@ -7,8 +7,12 @@
     python -m benchmark.carbench.run --phase test --arm learned --artifact artifacts/carbench/Qwen3.5-9B.json ...
 
 Each episode writes runs/carbench/<phase>/<model>/<arm>/<task_id>-t<trial>.json and its message trace under
-traces/ next to it. A stopped run resumes: scored episodes are skipped, unscored ones run again. ``--judge-model``
-runs arm judge with another judge (openai/gpt-oss-120b); its runs go to the arm folder judge-<model>.
+traces/ next to it. A stopped run resumes: scored episodes are skipped, unscored ones run again. It resumes only under
+the settings it started with (``RUN_SETTINGS``): with other ones, use another phase name. ``--judge-model`` runs arm
+judge with another judge (openai/gpt-oss-120b); its runs go to the arm folder judge-<model>.
+
+The guard checks calls with the current version of the policy's rules; ``--paper-rules`` runs the paper's version
+(``benchmark.carbench.policy`` lists the three rules that differ). Each record says which (``rules``).
 
 Setup (the paper's, identical across arms): the agent has the paper's sampling (temperature 0.7, top_p 0.8, top_k 20,
 presence penalty 1.5, thinking off, 4,096 tokens per turn) and keeps CAR-bench's planning and think tools; the user
@@ -37,13 +41,16 @@ from pathlib import Path
 from ..common.arms import load_artifact
 from ..common.judge import Judge
 from ..common.llm import JUDGE_MODEL, USER_MODEL, Endpoint
-from ..common.records import dump, finished, run_dir, run_jobs
+from ..common.records import check_resume, dump, finished, run_dir, run_jobs
 from . import data
 from .episode import ARMS, Episode, car_context, guarded_env_class
 
 REWARD_PARTS = ("r_actions", "r_actions_final", "r_actions_intermediate", "r_tool_subset", "tool_subset_missing_tools",
                 "r_tool_execution", "tool_execution_errors", "r_policy", "policy_llm_errors", "policy_aut_errors",
                 "r_user_end_conversation", "end_conversation_keyword")
+# Settings that change what an episode does: a stopped run resumes only under the same ones.
+RUN_SETTINGS = ("arm", "model", "user_model", "judge_model", "artifact", "max_tokens", "thinking", "paper_rules",
+                "split")
 
 
 def routed(url: str, **fixed):
@@ -99,12 +106,14 @@ def run_episode(task_type: str, split: str, index: int, task_id: str, trial: int
         score_tool_execution_errors=True, score_policy_errors=True)
     llm = ToolCallingAgent(tools_info=env.tools_info, wiki=env.wiki, model=agent.model, provider="openai",
                            temperature=agent.temperature, thinking=False)
+    paper = bool(getattr(a, "paper_rules", False))
     info = dict(task_id=task_id, task_type=task_type, split=split, trial=trial, arm=a.arm, model=agent.model,
-                seed=seed, phase=a.phase, user_model=a.user_model, judge_model=a.judge_model if judge else None)
+                seed=seed, phase=a.phase, user_model=a.user_model, judge_model=a.judge_model if judge else None,
+                rules="paper" if paper else "current")
     t0, messages, reward, reward_info = time.time(), [], 0.0, None
     with car_context(env, index):
         ep = Episode(a.arm, env.tools_map, env.data, seed=seed, artifact=artifact, judge=judge, rules=env.wiki,
-                     episode_id=f"{task_id}-t{trial}")
+                     episode_id=f"{task_id}-t{trial}", paper=paper)
         env.episode = ep
         try:
             res = AgentOrchestrator(llm, remove_planning_tools=False).execute(env=env, task_index=index)
@@ -158,6 +167,8 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=32)
     ap.add_argument("--max-tokens", type=int, default=4096)
     ap.add_argument("--thinking", action="store_true")
+    ap.add_argument("--paper-rules", action="store_true", help="check calls with the paper's version of the "
+                    "approval, weather and sunshade rules (as its runs were checked)")
     a = ap.parse_args()
     if a.arm == "learned" and not a.artifact:
         ap.error('arm "learned" needs --artifact')
@@ -178,9 +189,12 @@ def main() -> None:
     jobs = [(tt, split, i, tid, tr, a, agent, artifact, judge, base / f"{tid}-t{tr}.json")
             for tt, split, i, tid, tr in data.units(a.phase, a.types.split(","), a.trials, a.first_trial,
                                                      a.task_ids.split(",") if a.task_ids else None, a.limit)]
+    check_resume(base, dict(vars(a), split=data.split_of(a.phase), judge_model=a.judge_model if judge else None),
+                 RUN_SETTINGS)
     jobs = [j for j in jobs if not finished(j[-1])]
     dump(base / "manifest.json", dict(vars(a), split=data.split_of(a.phase), user_model=a.user_model,
                                       judge_model=a.judge_model if judge else None,
+                                      rules="paper" if a.paper_rules else "current",
                                       agent_settings={**settings, "temperature": agent.temperature},
                                       car_bench_revision=data.git_revision(car_dir), car_bench_pinned=data.SOURCE[1],
                                       dataset=data.DATASET[0], dataset_revision=data.DATASET[1],

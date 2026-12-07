@@ -126,7 +126,10 @@ class Episode:
 
     def __init__(self, domain: str, arm: str, env, *, seed: int | None = None, artifact=None,
                  judge: Judge | None = None, timeouts: Timeouts | None = None, episode_id: str | None = None,
-                 once: list[str] | None = None, certificate: Mapping[str, str] | None = None):
+                 once: list[str] | None = None, certificate: Mapping[str, str] | None = None,
+                 plan_seed: int | None = None):
+        """``plan_seed``: the seed of arm collect_cert's draw (``data.plan_seed``); without one it draws with the
+        guard's generator (seeded with ``seed``), as the paper's collection did."""
         if arm == "judge" and judge is None:
             raise ValueError('arm "judge" needs a Judge')
         if arm in TIMEOUT_ARMS and timeouts is None:
@@ -134,7 +137,8 @@ class Episode:
         self.domain, self.arm, self.env, self.judge, self.timeouts = domain, arm, env, judge, timeouts
         # check_then_act and the plans: trusted records of the timeout tools' targets before their first call
         self.records = RecordCheck(lambda name, args: record(env, name, args), timeouts) if arm in CHECK_ARMS else None
-        self.plan = (TimeoutPlan(plan_option(arm, domain, certificate), timeouts, self.records)
+        self.plan = (TimeoutPlan(plan_option(arm, domain, certificate), timeouts, self.records,
+                                 seed=plan_seed if arm == "collect_cert" else None)
                      if arm in PLAN_ARMS else None)
         vetoes = ([judge_veto(judge, rules=env.get_policy())] if arm == "judge" else
                   [self.records.veto] if arm == "check_then_act" else [])
