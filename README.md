@@ -11,7 +11,12 @@
   <a href="https://vicky157.github.io/causal-repair/getting-started.html"><b>Documentation</b></a>
 </p>
 
-![The guard checks every branch of each repair plan, uses randomized trials to bound the risk of harm, and enforces the closest plan within the risk limit.](docs/causal-repair-method.gif)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/causal-repair-method-dark.gif">
+    <img src="docs/causal-repair-method.gif" alt="The guard checks every branch of each repair plan, uses randomized trials to bound the risk of harm, and enforces the closest plan within the risk limit.">
+  </picture>
+</p>
 
 A guard for tool-using agents. It sits in front of your agent's tools, checks every proposed call against a
 trusted policy, and **repairs** the call instead of only blocking it: it fixes an argument, asks for an
