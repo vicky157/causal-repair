@@ -9,26 +9,33 @@ from typing import Any, Iterable, Mapping
 # Words that count as the user's explicit approval in the latest user message.
 AFFIRM = re.compile(r"\b(yes|yeah|yep|yup|sure|confirm(ed)?|go ahead|proceed|please do|do it|correct|"
                     r"that'?s right|sounds good|absolutely|ok(ay)?)\b", re.I)
-# An approval word taken back by a negation just before it ("not sure", "don't proceed", "never confirmed") ...
+# An approval word taken back by a negation just before it in its sentence ("not sure", "don't proceed",
+# "never confirmed") ...
 NEGATED_BEFORE = re.compile(r"(\bnot|n't|\bnever)\W+(\w+\W+){0,2}$", re.I)
 # ... or right after it ("absolutely not", "okay, not yet").
 NEGATED_AFTER = re.compile(r"^\W*not\b", re.I)
 # A reply that opens by refusing or pausing ("No, ...", "Wait.", "Stop!", "Hold on,").
 REFUSAL = re.compile(r"^\W*(no|nope|stop|wait|hold on|cancel)\s*[,.!;:]", re.I)
+SENTENCE_END = re.compile(r"[.!?;\n]")
 
 
 def affirms(text: str, pattern: re.Pattern = AFFIRM) -> bool:
     """True if ``text`` approves: it has an approval word that is not negated ("I'm not sure", "don't proceed",
-    "absolutely not") and it does not open by refusing ("No, ...", "Wait, ...").
+    "absolutely not") and it does not open by refusing ("No, ...", "Wait, ..."). A negation counts only in the
+    approval's own sentence: "I don't mind. Go ahead." approves.
 
     ``pattern.search(text)`` alone is the *strict* rule: any approval word anywhere, so it also accepts "No, do
     not proceed". The tau2-bench port in ``benchmark/tau2`` keeps the strict rule so that it reproduces the
     recorded runs. This check is a heuristic: for important actions, bind the approval to the exact call."""
     if REFUSAL.search(text):
         return False
-    return any(not NEGATED_BEFORE.search(text[max(0, m.start() - 30):m.start()])
-               and not NEGATED_AFTER.search(text[m.end():])
-               for m in pattern.finditer(text))
+
+    def negated(m: re.Match) -> bool:
+        start = max(0, m.start() - 30)
+        ends = [e.end() for e in SENTENCE_END.finditer(text, start, m.start())]
+        return bool(NEGATED_BEFORE.search(text[ends[-1] if ends else start:m.start()])
+                    or NEGATED_AFTER.search(text[m.end():]))
+    return any(not negated(m) for m in pattern.finditer(text))
 
 
 @dataclass(frozen=True)

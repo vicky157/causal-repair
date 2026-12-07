@@ -129,8 +129,17 @@ def units(domains: Iterable[str], phase: str, trials: int = 2, first_trial: int 
 
 
 def episode_seed(domain: str, task_id: str, trial: int) -> int:
-    """The seed of one episode (agent, user simulator and the guard's randomization), equal across guards."""
+    """The seed of one episode (agent, user simulator and the guard's randomization), equal across guards. It takes
+    997 values per trial, so distinct tasks can share one."""
     return 300 + 1000 * trial + int(hashlib.sha256(f"{domain}|{task_id}".encode()).hexdigest()[:6], 16) % 997
+
+
+def plan_seed(domain: str, task_id: str, trial: int) -> int:
+    """The seed of the timeout plan's draw in arm collect_cert: a 64-bit hash of the episode's domain, task and trial,
+    so distinct episodes draw independently. The paper's collection drew with the guard's generator, seeded with
+    :func:`episode_seed`; there 37 pairs of episodes that reached the decision shared a seed and so drew the same
+    option, and the certificate keeps one episode of each pair (``benchmark.tau2.certify``)."""
+    return int(hashlib.sha256(f"plan|{domain}|{task_id}|{trial}".encode()).hexdigest()[:16], 16)
 
 
 def scored_task(task):

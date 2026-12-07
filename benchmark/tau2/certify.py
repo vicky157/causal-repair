@@ -21,6 +21,16 @@ the higher estimated safe completion, then menu order. With no certified option 
 and the file says that no guarantee holds. The output records both bounds, both choices and the Hoeffding check;
 arm "certified" of ``benchmark.tau2.run`` reads its ``choice``. It also grades the paper's recorded collection logs
 (graded from their traces, as the paper did).
+
+Three rules keep the bound's assumptions true of the data:
+    one agent        a certificate covers one agent's collection; episodes of several agents raise ValueError
+    one draw a seed  episodes whose options were drawn with the same seed drew the same option, so they are not
+                     independent draws: only the first of them (by task, then trial) counts, a rule that looks at
+                     neither options nor outcomes. In the paper's collection 1-9 decisions per agent shared a seed
+                     (37 in all); this changed no choice. New collections draw with distinct seeds
+                     (``data.plan_seed``).
+    no outcome left out  an episode that reached the decision but could not be graded counts as harmed, with no
+                     completion, rather than being left out (which would favor an option whose runs fail more often)
 """
 from __future__ import annotations
 
@@ -86,6 +96,10 @@ def summarize(episodes: list[dict], domain: str, limit: float, beta: float, boun
     unknown = sorted({e["option"] for e in eps} - set(OPTIONS))
     if unknown:
         raise ValueError(f"{domain}: options {unknown} are not on the menu {OPTIONS}")
+    agents = sorted({str(e["model"]) for e in eps if e.get("model")})
+    if len(agents) > 1:
+        raise ValueError(f"{domain}: the episodes come from {len(agents)} agents ({', '.join(agents[:4])}); a "
+                         "certificate covers one agent: certify each agent's collection separately")
     seen: dict = {}
     for e in eps:
         key = (e["task"], e["trial"])
@@ -97,6 +111,16 @@ def summarize(episodes: list[dict], domain: str, limit: float, beta: float, boun
     if off:
         raise ValueError(f"{domain}: {len(off)} episodes did not draw their option uniformly (for example {off[0]}); "
                          "certify a collection of arm collect_cert")
+    first: dict = {}                     # draw seed -> the episode that counts (the first by task, then trial)
+    shared = []
+    for e in sorted(eps, key=lambda e: (str(e["task"]), e["trial"])):
+        if e.get("seed") is not None:
+            if e["seed"] in first:
+                shared.append(e)
+                continue
+            first[e["seed"]] = e
+    left_out = {id(e) for e in shared}
+    eps = [e for e in eps if id(e) not in left_out]
     by = defaultdict(list)
     for e in eps:
         by[e["option"]].append(e)
@@ -116,7 +140,10 @@ def summarize(episodes: list[dict], domain: str, limit: float, beta: float, boun
                           fixed_in_advance=[ob.fixed_lower, ob.fixed_upper], fixed_status=ob.fixed_status.value)
     return dict(choice=main.selected, certified=main.certified, bound=bound,
                 bound_value=main.upper(main.selected) if main.certified else None, reason=main.reason,
-                reached=main.reached, level=main.level, hoeffding_ok=main.hoeffding_ok,
+                agent=agents[0] if agents else None, reached=main.reached,
+                shared_seed_left_out=sorted(e["file"] for e in shared),
+                unscored_counted_as_harm=sum(bool(e.get("unscored")) for e in eps),
+                level=main.level, hoeffding_ok=main.hoeffding_ok,
                 hoeffding_min_cdf=main.hoeffding_min_cdf,
                 choices={b: dict(choice=c.selected, certified=c.certified,
                                  value=c.upper(c.selected) if c.certified else None) for b, c in certs.items()},
@@ -147,21 +174,24 @@ def main() -> None:
     ap.add_argument("--force", action="store_true", help="overwrite an existing certificate")
     a = ap.parse_args()
     out = Path(a.out)
+    if a.episodes and Path(a.episodes).resolve() == out.resolve():
+        sys.exit("--episodes and --out name the same file: the episode list would replace the certificate")
     if out.exists() and not a.force:
         sys.exit(f"{out} exists: a certificate is frozen once written (use --force to overwrite)")
     _quiet()
     files = record_files(a.roots)
     graded = grade_all(files, a.workers)
-    episodes = [g for g in graded if g is not None]
-    if not episodes:
+    scored = [g for g in graded if g is not None]
+    if not scored:
         sys.exit("no scored episodes found")
-    unscored = [str(f) for f, g in zip(files, graded) if g is None and reached_decision(f)]
+    unscored = [u for f, g in zip(files, graded) if g is None and (u := grading.unscored_outcome(f)) is not None]
     if unscored:
-        print(f"warning: {len(unscored)} episodes reached the decision but could not be scored (their state audit "
-              f"failed), for example {unscored[0]}; they are left out of M, and the bound assumes every episode is "
-              "audited to the end", file=sys.stderr)
+        print(f"note: {len(unscored)} episodes reached the decision but could not be graded, for example "
+              f"{unscored[0]['file']}; each counts as harmed with no completion, so the bound stays valid",
+              file=sys.stderr)
+    episodes = scored + unscored
     cert = certify(episodes, a.limit, a.beta, a.bound)
-    cert["data"] = dict(sources=a.roots, records=len(files), scored=len(episodes), unscored_at_decision=len(unscored),
+    cert["data"] = dict(sources=a.roots, records=len(files), scored=len(scored), unscored_at_decision=len(unscored),
                         reached={d: t["reached"] for d, t in cert["domains"].items()},
                         frozen_at=time.strftime("%Y-%m-%d %H:%M:%S"))
     dump(out, cert)
@@ -172,6 +202,9 @@ def main() -> None:
         print(f"{d}: choice {t['choice']} ({state}; {t['bound']} bound "
               f"{'-' if t['bound_value'] is None else round(t['bound_value'], 4)}), M={t['reached']}, "
               f"Hoeffding condition {'holds' if t['hoeffding_ok'] else 'fails'}")
+        if t["shared_seed_left_out"] or t["unscored_counted_as_harm"]:
+            print(f"  {len(t['shared_seed_left_out'])} episodes left out (their draw seed was taken by an earlier "
+                  f"episode); {t['unscored_counted_as_harm']} ungraded episodes counted as harmed")
         for o, r in t["options"].items():
             print(f"  {o:14s} {r['harms']:3d}/{r['n']:<3d} design-valid {r['design_valid']:.4f}  "
                   f"fixed in advance {r['fixed_in_advance'][1]:.4f}  completion "

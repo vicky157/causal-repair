@@ -53,6 +53,24 @@ def episode(session: Session, harm: float | None, success: float | None, **info:
     return session.finish(harm=float(harm), success=float(success), **info)
 
 
+def check_resume(folder: Path, settings: dict, keys: Sequence[str]) -> None:
+    """Refuse to resume the run in ``folder`` under other settings: its scored episodes would be skipped and its
+    manifest replaced, so one manifest would describe two runs. ``keys`` are the settings that change what an
+    episode does (the agent, the guard, a certificate's choice, the faults); a key the earlier manifest lacks is not
+    compared."""
+    man = Path(folder) / "manifest.json"
+    try:
+        old = json.loads(man.read_text())
+    except (OSError, json.JSONDecodeError):
+        return
+    new = json.loads(json.dumps({k: settings.get(k) for k in keys}, default=_default))
+    differ = {k: (old[k], new[k]) for k in keys if k in old and old[k] != new[k]}
+    if differ:
+        shown = "; ".join(f"{k}: {a!r} before, {b!r} now" for k, (a, b) in differ.items())
+        raise SystemExit(f"{folder} holds a run with other settings ({shown[:500]}). Resuming would skip its "
+                         "episodes and replace its manifest: use another --phase, or move that folder away.")
+
+
 def finished(path: Path) -> bool:
     """True if an episode's record exists and is scored (a resumed run skips it; unscored ones run again)."""
     if not path.exists():

@@ -186,11 +186,11 @@ from causalrepair.certify import decision_certificate
 
 cert = decision_certificate(
     ["retry", "confirm", "verify", "check"],
-    draws={"retry": 113, "confirm": 114, "verify": 108, "check": 117},   # episodes that drew each option
-    harms={"retry": 43, "confirm": 45, "verify": 1, "check": 0},         # of them, how many ended in harm
+    draws={"retry": 110, "confirm": 113, "verify": 104, "check": 116},   # episodes that drew each option
+    harms={"retry": 41, "confirm": 44, "verify": 1, "check": 0},         # of them, how many ended in harm
     limit=0.15,
     distance={"retry": 0, "confirm": 2, "verify": 2, "check": 2},
-    completion={"retry": 0.35, "confirm": 0.32, "verify": 0.50, "check": 0.59},
+    completion={"retry": 0.36, "confirm": 0.33, "verify": 0.49, "check": 0.59},
 )
 print(cert.selected, cert.certified)
 for o, b in cert.options.items():
@@ -201,14 +201,15 @@ It prints:
 
 ```text
 check True
-retry    43/113 design-valid 0.539  unresolved
-confirm  45/114 design-valid 0.560  unresolved
-verify    1/108 design-valid 0.063  certified
-check     0/117 design-valid 0.045  certified
+retry    41/110 design-valid 0.529  unresolved
+confirm  44/113 design-valid 0.561  unresolved
+verify    1/104 design-valid 0.064  certified
+check     0/116 design-valid 0.046  certified
 ```
 
 These counts come from a randomized collection with gpt-oss-120b at the timeout decision of τ²-bench telecom
-(`benchmark/tau2/plans.py` runs it). With M = 452 episodes reaching the decision and m = 4 options, the
+(`benchmark/tau2/plans.py` runs it), counting one episode per draw seed: 9 of the 452 episodes that reached the
+decision shared their seed with an earlier one, so they repeated its draw. With M = 443 and m = 4 options, the
 **design-valid** bound on an option's harm rate is m · U, where U is the upper end of the two-sided
 Clopper-Pearson interval at level `beta / m` for the option's harms out of all M episodes. It uses only the
 randomization, so it holds for the decisions in your logs whatever the tasks were, and for all options at once with
@@ -233,8 +234,9 @@ The proofs hold only if these are true. The code cannot check them for you:
 - the environment at deployment behaves like the one you sampled;
 - every call goes through the guard.
 
-For a decision certificate, the option must be drawn uniformly, after everything that came before the decision, and
-applied at every later return of the decision in that episode. The bound speaks for the decisions in your logs:
+For a decision certificate, the option must be drawn uniformly and independently in each episode, after everything
+that came before the decision, and applied at every later return of the decision in that episode. Episodes whose
+draws used the same seed repeat one draw: count only one of them. The bound speaks for the decisions in your logs:
 carrying it to new tasks assumes they resemble the logged ones, so test the frozen choice before you deploy it.
 
 ## More tools

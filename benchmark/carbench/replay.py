@@ -13,7 +13,11 @@ the menu, the stratum, the chosen intervention and its probability, whether it w
 with what the agent saw. The judge is not run again: its recorded verdicts are given back, so in arm judge only the
 guard's side is compared. The replay then follows the recorded choices, so one difference does not hide the rest.
 
-State check: the output of every state-changing call that ran is compared with the recorded output.
+State check: the output of every state-changing call that ran is compared with the recorded output. A different
+output fails the replay, unless both outputs are failures (the car changed in neither).
+
+A record says which version of the rules its run was checked with (``rules``; the paper's runs, which predate the
+field, used the paper's version), and the replay checks it with the same one.
 
 Mock data: navigation calls look up routes in CAR-bench's mock data. With the mock data in the dataset copy the replay
 uses it; without it, a stand-in answers route lookups from the routes the recorded conversations and the tasks show
@@ -172,7 +176,8 @@ class Report:
         self.judged = 0                             # judge verdicts given back from the record
 
     def ok(self) -> bool:
-        return not (self.mismatches or self.counts or self.message_diffs)
+        return not (self.mismatches or self.counts or self.message_diffs
+                    or any(d["fatal"] for d in self.write_diffs))
 
 
 def violations_of(rec: dict) -> list[tuple]:
@@ -205,6 +210,21 @@ def compare(mine: dict, rec: dict, judge_arm: bool) -> list[str]:
     return diffs
 
 
+def failed(output) -> bool:
+    """Whether a call's output is a failure: CAR-bench's status FAILURE, errors without a SUCCESS status (the
+    navigation edits answer so), or an error the environment caught."""
+    if not isinstance(output, str):
+        return output is None
+    if output.startswith(("Error:", "Unknown action")):
+        return True
+    try:
+        res = json.loads(output)
+    except ValueError:
+        return False
+    return isinstance(res, dict) and (res.get("status") == "FAILURE"
+                                      or (bool(res.get("errors")) and res.get("status") != "SUCCESS"))
+
+
 def run_call(tools, car_data, call: ToolCall) -> str:
     """Run one call on the live car as CAR-bench's environment does (an exception becomes "Error: ...")."""
     try:
@@ -228,7 +248,7 @@ def replay_episode(path: Path, rec: dict, arm: str, artifact: Artifact | None, c
     replayed = 0
     with car_context(env, index):
         ep = Episode(arm, car.tools, car.data, seed=rec["seed"], artifact=artifact, judge=judge, rules=env.wiki,
-                     episode_id=path.stem)
+                     episode_id=path.stem, paper=rec.get("rules", "paper") == "paper")
         for i, m in enumerate(trace):
             if m.get("role") != "assistant" or not m.get("tool_calls"):
                 continue
@@ -245,10 +265,9 @@ def replay_episode(path: Path, rec: dict, arm: str, artifact: Artifact | None, c
             decisions = ep.decide(calls, messages)
             reviewed = [(c, d) for c, d in zip(calls, decisions) if d is not None]
             replayed += len(reviewed)
-            for j, (c, d) in enumerate(reviewed):
-                if j >= len(turn):
-                    break
-                r = turn[j]
+            if len(reviewed) != len(turn):
+                report.counts.append(dict(episode=where, step=ep.step, replayed=len(reviewed), recorded=len(turn)))
+            for (c, d), r in zip(reviewed, turn):
                 report.decisions[key] += 1
                 diffs = compare(d.log, r, arm == "judge")
                 for f in diffs:
@@ -279,14 +298,15 @@ def replay_episode(path: Path, rec: dict, arm: str, artifact: Artifact | None, c
                                                              mine=d.message, recorded=seen))
             for c, d in zip(calls, decisions):          # the calls that ran change the car again, in order
                 if (d is None or d.allowed) and c.name in WRITE_TOOLS:
-                    out = run_call(car.tools, car.data, c)
-                    same = out == results.get(c.id)
+                    out, seen = run_call(car.tools, car.data, c), results.get(c.id)
+                    same = out == seen
                     report.writes[(c.name, "same" if same else "differs")] += 1
                     if not same:
                         report.write_diffs.append(dict(episode=where, step=ep.step, tool=c.name, args=dict(c.args),
-                                                       mine=str(out)[:300], recorded=str(results.get(c.id))[:300]))
+                                                       mine=str(out)[:300], recorded=str(seen)[:300],
+                                                       fatal=not (failed(out) and failed(seen))))
             ep.ran(calls, decisions, [results.get(c.id) for c in calls])      # what the agent saw
-    if replayed != len(recorded):
+    if replayed != len(recorded) and not any(c["episode"] == where for c in report.counts):
         report.counts.append(dict(episode=where, replayed=replayed, recorded=len(recorded)))
 
 
@@ -369,9 +389,10 @@ def show(report: Report, source: str, max_rows: int = 50) -> None:
     writes = Counter()
     for (tool, res), n in report.writes.items():
         writes[res] += n
+    fatal = sum(bool(d["fatal"]) for d in report.write_diffs)
     print(f"state check, state-changing calls run again: {dict(writes)}"
-          + (f"; differing by tool: {dict(Counter(d['tool'] for d in report.write_diffs))}" if report.write_diffs
-             else ""))
+          + (f"; differing by tool: {dict(Counter(d['tool'] for d in report.write_diffs))}; {fatal} of them fail the "
+             "replay (the others: both outputs are failures)" if report.write_diffs else ""))
     for title, rows in (("decisions that differ", report.mismatches), ("reviewed-call counts", report.counts),
                         ("guard messages that differ", report.message_diffs),
                         ("state-changing calls whose output differs", report.write_diffs)):

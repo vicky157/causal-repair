@@ -11,13 +11,6 @@
   <a href="https://vicky157.github.io/causal-repair/getting-started.html"><b>Documentation</b></a>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/causal-repair-method-dark.gif">
-    <img src="docs/causal-repair-method.gif" alt="The guard checks every branch of each repair plan, uses randomized trials to bound the risk of harm, and enforces the closest plan within the risk limit.">
-  </picture>
-</p>
-
 A guard for tool-using agents. It sits in front of your agent's tools, checks every proposed call against a
 trusted policy, and **repairs** the call instead of only blocking it: it fixes an argument, asks for an
 explicit yes, shows the agent a trusted record to check, or returns the broken rule. With randomized logs it
@@ -316,15 +309,15 @@ that drew it and how many of them ended in harm:
 from causalrepair.certify import decision_certificate
 
 cert = decision_certificate(["retry", "confirm", "verify", "check"],
-                            draws={"retry": 113, "confirm": 114, "verify": 108, "check": 117},
-                            harms={"retry": 43, "confirm": 45, "verify": 1, "check": 0},
+                            draws={"retry": 110, "confirm": 113, "verify": 104, "check": 116},
+                            harms={"retry": 41, "confirm": 44, "verify": 1, "check": 0},
                             limit=0.15, distance={"retry": 0, "confirm": 2, "verify": 2, "check": 2},
-                            completion={"retry": 0.35, "confirm": 0.32, "verify": 0.50, "check": 0.59})
+                            completion={"retry": 0.36, "confirm": 0.33, "verify": 0.49, "check": 0.59})
 cert.selected, cert.certified        # ('check', True): both checks are certified; checking first completes more
-cert.options["retry"].design_valid   # 0.539: blind retry is far above the limit
+cert.options["retry"].design_valid   # 0.529: blind retry is far above the limit
 ```
 
-The counts are gpt-oss-120b's at a τ²-bench timeout. The design-valid bound, m · U with U the upper end of the
+The counts are gpt-oss-120b's at a τ²-bench timeout (one episode per draw seed). The design-valid bound, m · U with U the upper end of the
 two-sided Clopper-Pearson interval at `beta / m` over all M episodes that reached the decision, uses only the
 randomization: with probability at least `1 - beta / 2`, it holds for all options at once and for the logged
 decisions whatever the tasks were (the docstring gives the one condition on M it checks). With no

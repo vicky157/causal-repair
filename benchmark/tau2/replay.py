@@ -23,13 +23,14 @@ from pathlib import Path
 
 from causalrepair import ToolCall, Violation
 from causalrepair import interventions as iv
+from causalrepair.learn import RETRY
 
 from ..common.arms import RESEARCH_NAMES, load_artifact
 from ..common.paths import ROOT, use
 from . import data
 from .episode import ARMS, BLOCKED, DROPPED, Episode, make_guard, verify_after_timeout  # noqa: F401
 from .grading import trace_of
-from .plans import FIXED_ARMS, load_certificate
+from .plans import FIXED_ARMS, PLAN_ARMS, load_certificate
 from .policy import WRITE_TOOLS
 from .timeouts import TIMEOUT_MESSAGE, Timeouts
 
@@ -76,6 +77,23 @@ def certificate_of(path: Path) -> dict[str, str]:
     return load_certificate(cert if Path(cert).is_absolute() else ROOT / cert)
 
 
+def recorded_menu(arm: str, r: dict) -> list:
+    """The menu a recorded decision chose from. A learned guard chooses from the menu left after once-only options
+    were used: this package's runs record it as ``target_menu`` (and the full menu as ``menu``), the paper's logs as
+    ``menu``. Other arms are compared on the full menu."""
+    return r.get("target_menu", r["menu"]) if arm in ("learned", "matched") else r["menu"]
+
+
+def fitted_stratum(r: dict, earlier: list[dict]) -> str:
+    """The recorded stratum as the paper's fit used it. Some early collection runs were logged before the guard wrote
+    ``retry|``; the fit added it afterwards, where an earlier proposal of the same tool in the episode was stopped (the
+    guard's own rule)."""
+    s = r["stratum"]
+    if not s.startswith(RETRY) and any(x["tool"] == r["tool"] and x["chosen"] not in iv.RUNS_CALL for x in earlier):
+        return RETRY + s
+    return s
+
+
 def tau_call(tc: dict, name: str):
     from tau2.data_model.message import ToolCall as TauCall
     return TauCall(id=tc["id"], name=name, arguments=tc.get("arguments") or {},
@@ -83,15 +101,19 @@ def tau_call(tc: dict, name: str):
 
 
 def replay(path: Path, artifacts: dict) -> list[dict]:
-    """Per-decision comparison of one recorded episode."""
+    """Per-decision comparison of one recorded episode ([] for a run that failed before its trace was written).
+    A record whose trace is missing raises FileNotFoundError: it is a replay failure, not an episode to skip."""
     import gzip
     from tau2.runner.build import build_environment
 
     rec = json.loads(path.read_text())
     arm = arm_of(rec)
-    trace_file = trace_of(path, rec)
-    if arm is None or trace_file is None:
+    if arm is None or not rec.get("trace"):
         return []
+    trace_file = trace_of(path, rec)
+    if trace_file is None:
+        raise FileNotFoundError(f"its trace {rec['trace']} is missing (looked in traces/ next to it and under "
+                                "results/)")
     domain = rec["domain"]
     trace = json.load(gzip.open(trace_file))
     task = task_of(domain, data.split_of_record(path, rec), rec["task_id"])
@@ -107,15 +129,18 @@ def replay(path: Path, artifacts: dict) -> list[dict]:
     n_hist = len((getattr(init, "message_history", None) or []) if init else [])
     timeouts = Timeouts(domain, rec["task_id"], rec["trial"])      # which tools ran once (the record check)
     records = None
+    once = rec.get("once") if arm not in PLAN_ARMS else None       # the run's own setting (this package's runs)
     if arm in JUDGES:                     # the judge's verdicts are not replayed (a model answered them)
-        session = make_guard(domain, arm, env, artifact=artifact, seed=rec["seed"]).session(path.stem, domain)
+        session = make_guard(domain, arm, env, artifact=artifact, seed=rec["seed"], once=once).session(path.stem,
+                                                                                                        domain)
     else:
         ep = Episode(domain, arm, env, seed=rec["seed"], artifact=artifact, timeouts=timeouts, episode_id=path.stem,
-                     certificate=certificate_of(path) if arm == "certified" else None)
+                     certificate=certificate_of(path) if arm == "certified" else None, once=once,
+                     plan_seed=rec.get("plan_seed"))
         session, records = ep.session, ep.records
     results = {m["id"]: m for m in trace if m.get("role") == "tool"}
     decisions = iter(rec["decisions"])
-    out = []
+    out, earlier = [], []
     for i, m in enumerate(trace):
         if m.get("role") == "user" and m.get("content"):
             session.user(m["content"])
@@ -139,13 +164,14 @@ def replay(path: Path, artifacts: dict) -> list[dict]:
                            stratum=d.stratum, chosen=d.intervention, propensity=round(d.propensity, 9),
                            option=new.get("option"))
                 want = dict(rules=[v["rule"] for v in r["violations"]], **{"class": recorded_class(r)},
-                            menu=r["menu"], stratum=r["stratum"], chosen=r["chosen"],
+                            menu=recorded_menu(arm, r), stratum=fitted_stratum(r, earlier), chosen=r["chosen"],
                             propensity=round(r["propensity"], 9), option=r.get("cert_option", r.get("option")))
                 skip = {"chosen", "propensity"} if arm in JUDGES else set()
                 out.append(dict(file=str(path), arm=rec["arm"], domain=domain, tool=name,
                                 same={f: got[f] == want[f] for f in FIELDS if f not in skip},
                                 got={f: got[f] for f in FIELDS}, want={f: want[f] for f in FIELDS}))
                 new["chosen"] = r["chosen"]                  # continue along the recorded episode
+                earlier.append(r)
             if blocked:
                 continue
             if name in WRITE_TOOLS[domain] and i >= n_hist:
@@ -170,13 +196,20 @@ def main() -> None:
     use("tau2")
     from loguru import logger
     logger.remove()
-    files = sorted(p for r in a.roots for p in Path(r).rglob("*.json")
-                   if p.name != "manifest.json" and "traces" not in p.parts)
-    files = [p for p in files if arm_of(json.loads(p.read_text())) is not None]
+    files, named = [], {}
+    for p in sorted(p for r in a.roots for p in Path(r).rglob("*.json")
+                    if p.name != "manifest.json" and "traces" not in p.parts):
+        rec = json.loads(p.read_text())
+        if isinstance(rec, dict) and arm_of(rec) is not None:
+            files.append(p)
+            named[p] = bool(rec.get("trace"))
     if a.sample and a.sample < len(files):
         files = random.Random(a.seed).sample(files, a.sample)
-    rows, artifacts, failed = [], {}, 0
+    rows, artifacts, failed, no_trace = [], {}, 0, 0
     for k, p in enumerate(files):
+        if not named[p]:
+            no_trace += 1                     # the record names no trace (its run failed first, or kept none)
+            continue
         try:
             rows += replay(p, artifacts)
         except Exception as exc:                                                   # noqa: BLE001
@@ -188,7 +221,8 @@ def main() -> None:
     for r in rows:
         for f, ok in r["same"].items():
             by[r["arm"]][f, ok] += 1
-    print(f"{len(files)} episodes, {len(rows)} decisions, {failed} episodes failed to replay")
+    print(f"{len(files)} episodes: {len(files) - no_trace - failed} replayed ({len(rows)} decisions), {no_trace} "
+          f"without a trace (the record names none), {failed} failed to replay (a named trace that is missing counts)")
     for arm, c in sorted(by.items()):
         print(f"  {arm:16s} " + "  ".join(f"{f} {c[f, True]}/{c[f, True] + c[f, False]}" for f in FIELDS
                                           if c[f, True] + c[f, False]))
@@ -197,7 +231,8 @@ def main() -> None:
         diff = {f: (r["got"][f], r["want"][f]) for f, ok in r["same"].items() if not ok}
         print(f"MISMATCH {r['file']} {r['tool']}: " + json.dumps(diff, default=str)[:600])
     if a.json:
-        Path(a.json).write_text(json.dumps(dict(rows=rows, failed=failed), default=str))
+        Path(a.json).write_text(json.dumps(dict(rows=rows, failed=failed, no_trace=no_trace), default=str))
+    raise SystemExit(1 if failed or bad else 0)
 
 
 if __name__ == "__main__":
