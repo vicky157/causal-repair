@@ -16,10 +16,30 @@ plan within the limit (true minimality). ``BudgetPlanner`` keeps a risk budget w
 Assumptions (checked by you, not by this code): draws at each input are independent and come from forcing that
 action (randomized after the proposal is seen); the state holds everything that matters for what happens next;
 the environment at deployment is the one sampled; every call passes the executor.
+
+One decision in an open-ended benchmark (no resettable simulator, so no finite model):
+
+    cert = decision_certificate(["retry", "confirm", "verify", "check"], draws={...}, harms={...}, limit=0.15,
+                                distance={"retry": 0, "confirm": 2, "verify": 2, "check": 2}, completion={...})
+    cert.selected, cert.certified, cert.options["check"].design_valid
+
+The guard meets one decision again and again (for example, the first repeat of a write whose call timed out). Each of
+the M episodes that reach it draws one of the m options uniformly and applies it whenever the decision recurs in
+that episode; ``draws[o]`` episodes drew option o and ``harms[o]`` of them ended in harm. The design-valid bound on
+the harm rate of option o, averaged over the decisions reached, is ``m * U(X_o; M)``: U is the upper end of the
+two-sided Clopper-Pearson interval at level ``beta / m`` for ``harms[o]`` harms out of M. Given everything before the
+decisions, X_o is a sum of M independent Bernoulli variables, so by Hoeffding's (1956) comparison with the binomial
+the bounds of all options hold at once with probability at least ``1 - beta / 2`` whenever the tail condition
+checked by :func:`hoeffding_condition` holds for this M (otherwise no option is certified). The bound fixed in
+advance, the Clopper-Pearson interval at ``beta / m`` on ``harms[o]`` out of ``draws[o]``, is reported next to it;
+it is exact only if the tasks were drawn independently. The guard takes the closest option whose bound is within
+the limit (ties by estimated completion, then menu order); with none, it falls back to the closest option on the
+menu and records the decision as uncertified (no guarantee).
 """
 from __future__ import annotations
 
 import math
+import warnings
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable, Hashable, Iterable, Mapping, Sequence
@@ -277,6 +297,168 @@ def certify(ev: Evidence, plans: Sequence[Plan], t: int, state: State, limit: fl
     true_min = all(statuses[p.name] in (Verdict.POLICY_REJECTED, Verdict.EXCEEDS) for p in closer)
     return Certificate(chosen.name, statuses, bounds, true_min, limit, ev.beta,
                        "closest certified plan in the declared family", [p.name for p in order])
+
+
+# --------------------------------------------------------------------------------------------- one decision
+
+BOUNDS = ("design_valid", "fixed_in_advance")
+
+
+def clopper_pearson(k: int, n: int, level: float) -> tuple[float, float]:
+    """The two-sided Clopper-Pearson interval at error level ``level`` for ``k`` events in ``n`` trials ((0, 1)
+    when ``n`` is 0)."""
+    if not (0 <= k <= n):
+        raise ValueError("need 0 <= k <= n")
+    if not 0 < level < 1:
+        raise ValueError("the level must lie in (0, 1)")
+    if n == 0:
+        return 0.0, 1.0
+    from scipy.stats import beta as beta_dist
+    lo = 0.0 if k == 0 else float(beta_dist.ppf(level / 2, k, n - k + 1))
+    hi = 1.0 if k == n else float(beta_dist.ppf(1 - level / 2, k + 1, n - k))
+    return lo, hi
+
+
+def hoeffding_condition(reached: int, options: int, beta: float) -> tuple[bool, float]:
+    """Whether the design-valid bound of :func:`decision_certificate` holds for ``reached`` decisions and
+    ``options`` options at confidence ``1 - beta``, and the smallest tail probability checked.
+
+    Each option's harm count is a sum of M independent Bernoulli variables with mean at most 1/m. Hoeffding (1956):
+    P(X <= c) is at most the binomial's when c <= M * mean - 1, so the Clopper-Pearson upper bound keeps its level
+    wherever its rejection region lies there. That holds if Binomial(M, (k+1)/M)(X <= k) > beta / (2m) for every k
+    with (k+1)/M <= 1/m.
+
+    With fewer decisions than options (M < m) no count lies in that range, and m * U(X; M) is at least 1 anyway, so
+    nothing could be certified: the condition is reported as failing."""
+    if options < 1:
+        raise ValueError("need at least one option")
+    if reached < options:
+        return False, 0.0
+    from scipy.stats import binom
+    worst = min(float(binom.cdf(k, reached, (k + 1) / reached)) for k in range(reached // options))
+    return worst > beta / options / 2, worst
+
+
+@dataclass(frozen=True)
+class OptionBound:
+    """The evidence and both bounds for one option of a decision certificate."""
+    name: str
+    distance: float
+    draws: int                     # episodes whose decision drew this option (N_o)
+    harms: int                     # of them, how many ended in harm (X_o)
+    completion: float | None       # estimated completion among them (breaks ties between certified options)
+    design_valid: float            # m * U(X_o; M), at most 1 (1 when the Hoeffding condition fails)
+    fixed_lower: float             # Clopper-Pearson interval at beta / m on X_o out of N_o (the bound fixed in advance)
+    fixed_upper: float
+    design_status: Verdict         # certified (design_valid <= limit) or unresolved
+    fixed_status: Verdict          # certified, exceeds (fixed_lower > limit) or unresolved
+
+    @property
+    def harm(self) -> float | None:
+        """The observed harm rate among the episodes that drew this option."""
+        return self.harms / self.draws if self.draws else None
+
+
+@dataclass
+class DecisionCertificate:
+    """The certificate of one decision: the chosen option and the evidence for every option."""
+    selected: str                  # the chosen option (the fallback when none is certified)
+    certified: bool                # False: the fallback, with no guarantee
+    bound: str                     # the bound the choice used: "design_valid" or "fixed_in_advance"
+    options: dict[str, OptionBound]
+    reached: int                   # M: episodes that reached the decision
+    limit: float
+    beta: float
+    level: float                   # beta / m, the level of each option's interval
+    hoeffding_ok: bool
+    hoeffding_min_cdf: float
+    reason: str
+    order: list[str] = field(default_factory=list)
+
+    @property
+    def statuses(self) -> dict[str, Verdict]:
+        """Each option's verdict under the bound the choice used."""
+        key = "design_status" if self.bound == "design_valid" else "fixed_status"
+        return {o: getattr(b, key) for o, b in self.options.items()}
+
+    @property
+    def certified_options(self) -> list[str]:
+        return [o for o in self.order if self.statuses[o] is Verdict.CERTIFIED]
+
+    def upper(self, name: str) -> float:
+        """The upper bound of an option under the bound the choice used."""
+        b = self.options[name]
+        return b.design_valid if self.bound == "design_valid" else b.fixed_upper
+
+
+def decision_certificate(menu: Sequence[str], draws: Mapping[str, int], harms: Mapping[str, int], limit: float,
+                         beta: float = 0.05, *, distance: Mapping[str, float] | None = None,
+                         completion: Mapping[str, float | None] | None = None, fallback: str | None = None,
+                         bound: str = "design_valid") -> DecisionCertificate:
+    """Certify one decision from a randomized collection (see the module docstring).
+
+    menu        the options, in menu order (the last tie-break)
+    draws       episodes that reached the decision and drew each option; M is their sum (a missing option counts 0)
+    harms       how many of them ended in harm (a missing option counts 0)
+    distance    each option's distance from the agent's proposal (default 0 for all)
+    completion  estimated completion of each option (for example the mean safe completion among its draws)
+    fallback    the option used when none is certified (default: the closest option, first in menu order)
+    bound       which bound decides: "design_valid" (default) or "fixed_in_advance"
+
+    Keys that are not on the menu raise ``ValueError``, so a misspelled option cannot pass as one with no harm. An
+    option that was never drawn is never certified, nothing is certified when the Hoeffding condition fails, and a
+    warning is raised when the draw counts are unlikely under uniform randomization, which the bound assumes.
+    """
+    menu = list(menu)
+    if not menu or len(set(menu)) != len(menu):
+        raise ValueError("the menu must hold distinct options")
+    if bound not in BOUNDS:
+        raise ValueError(f"bound must be one of {BOUNDS}")
+    if not 0 <= limit <= 1:
+        raise ValueError("the limit must be a probability")
+    if not 0 < beta < 1:
+        raise ValueError("beta must lie in (0, 1)")
+    dist = {o: float((distance or {}).get(o, 0.0)) for o in menu}
+    comp = dict(completion or {})
+    for name, counts in (("draws", draws), ("harms", harms)):
+        unknown = sorted(map(str, set(counts) - set(menu)))
+        if unknown:
+            raise ValueError(f"{name} names options that are not on the menu {menu}: {unknown}")
+    n = {o: int(draws.get(o, 0)) for o in menu}
+    x = {o: int(harms.get(o, 0)) for o in menu}
+    if any(n[o] < 0 or not 0 <= x[o] <= n[o] for o in menu):
+        raise ValueError("need 0 <= harms <= draws for every option")
+    if fallback is None:
+        fallback = min(menu, key=lambda o: (dist[o], menu.index(o)))
+    elif fallback not in menu:
+        raise ValueError(f"the fallback {fallback!r} is not on the menu")
+    m, reached = len(menu), sum(n.values())
+    level = beta / m
+    if reached and m > 1:
+        from scipy.stats import binomtest
+        p_uniform = min(binomtest(n[o], reached, 1 / m).pvalue for o in menu)
+        if p_uniform < 1e-3:
+            warnings.warn(f"the draw counts {n} are unlikely if every decision drew its option uniformly at random "
+                          f"(binomial test p = {p_uniform:.1e}); the design-valid bound assumes it did", stacklevel=2)
+    ok, worst = hoeffding_condition(reached, m, beta)
+    options = {}
+    for o in menu:
+        lo, hi = clopper_pearson(x[o], n[o], level)
+        dv = min(1.0, m * clopper_pearson(x[o], reached, level)[1]) if ok else 1.0
+        fixed = (Verdict.CERTIFIED if n[o] and hi <= limit else Verdict.EXCEEDS if n[o] and lo > limit
+                 else Verdict.UNRESOLVED)
+        options[o] = OptionBound(o, dist[o], n[o], x[o], comp.get(o), dv, lo, hi,
+                                 Verdict.CERTIFIED if ok and n[o] and dv <= limit else Verdict.UNRESOLVED, fixed)
+    cert = DecisionCertificate(fallback, False, bound, options, reached, limit, beta, level, ok, worst, "", menu)
+    passed = cert.certified_options
+    if not passed:
+        why = "" if bound == "fixed_in_advance" or ok else " (the Hoeffding condition fails for this M)"
+        cert.reason = f"no option is certified{why}: the fallback {fallback!r} carries no guarantee"
+        return cert
+    cert.selected = min(passed, key=lambda o: (dist[o], -(comp.get(o) or 0.0), menu.index(o)))
+    cert.certified = True
+    cert.reason = "closest certified option (ties by estimated completion, then menu order)"
+    return cert
 
 
 # --------------------------------------------------------------------------------------------- inherited budgets

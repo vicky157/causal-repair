@@ -6,8 +6,9 @@ nav_order: 8
 # Certified plans
 
 A [learned guard](learn.md) gives estimates. Sometimes you need more: a **proof**, with high probability, that the
-risk of harm stays below a limit. You can get one when your environment can be **reset and sampled**, such as a
-simulator or a sandbox. The tools for this are in `causalrepair.certify`.
+risk of harm stays below a limit. You can get one for whole plans when your environment can be **reset and
+sampled**, such as a simulator or a sandbox, and for [one recurring decision](#one-decision-from-randomized-episodes)
+from randomized episodes otherwise. The tools for this are in `causalrepair.certify`.
 
 ## The idea in plain words
 
@@ -172,6 +173,57 @@ At each step, take only an action from `admissible(t, state, budget)`. After it,
 the next state, and carry that state's budget forward. When the evidence holds, an episode that starts with budget
 `r` has a chance of harm of at most `r`. `min_budget(t, state)` is the smallest budget that can work in a state.
 
+## One decision, from randomized episodes
+
+Some environments cannot be reset into a finite model: an open-ended benchmark with a simulated user, or live
+traffic. You can still certify the options at **one decision that recurs**, such as the first repeat of a write
+whose call timed out. Collect episodes in which the guard draws one option uniformly at the episode's first such
+decision and applies it whenever the decision comes back in that episode. For each option, count the episodes that
+drew it and how many of them ended in harm.
+
+```python
+from causalrepair.certify import decision_certificate
+
+cert = decision_certificate(
+    ["retry", "confirm", "verify", "check"],
+    draws={"retry": 113, "confirm": 114, "verify": 108, "check": 117},   # episodes that drew each option
+    harms={"retry": 43, "confirm": 45, "verify": 1, "check": 0},         # of them, how many ended in harm
+    limit=0.15,
+    distance={"retry": 0, "confirm": 2, "verify": 2, "check": 2},
+    completion={"retry": 0.35, "confirm": 0.32, "verify": 0.50, "check": 0.59},
+)
+print(cert.selected, cert.certified)
+for o, b in cert.options.items():
+    print(f"{o:8s} {b.harms:2d}/{b.draws:<3d} design-valid {b.design_valid:.3f}  {b.design_status.value}")
+```
+
+It prints:
+
+```text
+check True
+retry    43/113 design-valid 0.539  unresolved
+confirm  45/114 design-valid 0.560  unresolved
+verify    1/108 design-valid 0.063  certified
+check     0/117 design-valid 0.045  certified
+```
+
+These counts come from a randomized collection with gpt-oss-120b at the timeout decision of τ²-bench telecom
+(`benchmark/tau2/plans.py` runs it). With M = 452 episodes reaching the decision and m = 4 options, the
+**design-valid** bound on an option's harm rate is m · U, where U is the upper end of the two-sided
+Clopper-Pearson interval at level `beta / m` for the option's harms out of all M episodes. It uses only the
+randomization, so it holds for the decisions in your logs whatever the tasks were, and for all options at once with
+probability at least `1 - beta / 2`, provided the tail condition that `hoeffding_condition` checks holds for this M
+(otherwise nothing is certified). It is an upper bound only, so each option is `certified` or `unresolved`.
+An option name that is not on the menu raises an error, an option that was never drawn is never certified, and
+draw counts that are unlikely under uniform randomization raise a warning, since the bound assumes it.
+
+The guard takes the closest certified option and breaks ties by estimated completion: here both checks are
+certified at the same distance, and checking first completes more. With no certified option, `selected` is the
+closest option and `certified` is `False`: the guard has no guarantee, and `reason` says so.
+`bound="fixed_in_advance"` decides instead with the Clopper-Pearson interval at `beta / m` on each option's own
+draws (`fixed_lower`, `fixed_upper`). That interval is exact only if the episodes' tasks were drawn independently,
+and it can also prove an option too risky (`exceeds_limit`).
+
 ## What you must check yourself
 
 The proofs hold only if these are true. The code cannot check them for you:
@@ -180,6 +232,10 @@ The proofs hold only if these are true. The code cannot check them for you:
 - the state holds everything that matters for what happens next;
 - the environment at deployment behaves like the one you sampled;
 - every call goes through the guard.
+
+For a decision certificate, the option must be drawn uniformly, after everything that came before the decision, and
+applied at every later return of the decision in that episode. The bound speaks for the decisions in your logs:
+carrying it to new tasks assumes they resemble the logged ones, so test the frozen choice before you deploy it.
 
 ## More tools
 

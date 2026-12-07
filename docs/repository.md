@@ -17,13 +17,15 @@ causal-repair/
 │   ├── interventions.py     the options, their distances, the menu and the nearest repair
 │   ├── types.py             ToolCall, Violation, Trace, Decision, ToolResult, Veto
 │   ├── learn.py             Artifact: fit a learned guard from collect logs
-│   ├── certify.py           certified plans: FiniteModel, Evidence, Plan, certify, BudgetPlanner
+│   ├── certify.py           certified plans (FiniteModel, Evidence, Plan, certify, BudgetPlanner) and one-decision
+│   │                        certificates (decision_certificate)
 │   └── adapters.py          helpers for OpenAI-style and Anthropic messages
 ├── examples/                five programs that run offline (see Examples)
 ├── benchmark/               the paper's experiments on public benchmarks (see Run the benchmarks)
-│   ├── tau2/                τ²-bench: tasks, policy, episode loop, timeouts, runner, replay
+│   ├── tau2/                τ²-bench: tasks, policy, episode loop, timeouts, certified timeout plans, runner, replay
 │   ├── dtap/                DecodingTrust-Agent: tasks, policies, simulator clients, runner, replay
 │   ├── agentdojo/           AgentDojo and AgentDyn: tasks, trusted plans, pipeline, runner, replay
+│   ├── carbench/            CAR-bench: tasks and dataset, policy, episode hook, runner, replay
 │   ├── common/              shared code: paths, guard settings, records, model endpoints, judge
 │   ├── fetch.py             download the benchmarks at pinned versions
 │   ├── fit.py               fit and freeze a learned guard

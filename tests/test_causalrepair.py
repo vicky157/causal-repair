@@ -577,3 +577,100 @@ def test_a_fitted_artifact_keeps_the_collection_once_limit():
     art = cr.Artifact.fit(g.episodes, min_n=2)
     assert art.meta["once"] == once
     assert cr.Guard(refund_policy(), mode="learned", artifact=art).once == set(once)
+
+
+TIMEOUT_MENU = ["nearest", "confirm_first", "verify_first", "check_plan"]
+TIMEOUT_DIST = {"nearest": 0.0, "confirm_first": 2.0, "verify_first": 2.0, "check_plan": 2.0}
+
+
+def test_one_decision_certificate_known_values():
+    """The paper's timeout decision for gpt-oss-120b (M = 452 episodes reached it, beta = 0.05, limit 0.15): both
+    checks are certified at distance 2 and the estimated completion breaks the tie."""
+    draws = {"nearest": 113, "confirm_first": 114, "verify_first": 108, "check_plan": 117}
+    harms = {"nearest": 43, "confirm_first": 45, "verify_first": 1, "check_plan": 0}
+    cert = C.decision_certificate(TIMEOUT_MENU, draws, harms, 0.15, 0.05, distance=TIMEOUT_DIST,
+                                  completion={"nearest": 0.5, "confirm_first": 0.5, "verify_first": 0.6,
+                                              "check_plan": 0.7})
+    assert cert.reached == 452 and cert.level == pytest.approx(0.0125) and cert.hoeffding_ok
+    assert {o: round(b.design_valid, 4) for o, b in cert.options.items()} == {
+        "nearest": 0.5395, "confirm_first": 0.5598, "verify_first": 0.0631, "check_plan": 0.0447}
+    assert cert.certified_options == ["verify_first", "check_plan"]
+    assert cert.selected == "check_plan" and cert.certified
+    assert cert.options["check_plan"].harm == 0.0 and cert.upper("check_plan") == cert.options["check_plan"].design_valid
+
+
+def test_one_decision_certificate_reproduces_frozen_bounds():
+    """Qwen3.5-4B and Qwen3.8-27B at the paper's timeout decision: both bounds to 1e-12, and the choices."""
+    q4 = C.decision_certificate(TIMEOUT_MENU, {"nearest": 91, "confirm_first": 86, "verify_first": 92, "check_plan": 75},
+                                {"nearest": 37, "confirm_first": 35, "verify_first": 0, "check_plan": 0}, 0.15,
+                                distance=TIMEOUT_DIST, completion={"verify_first": 0.9783, "check_plan": 0.9333})
+    assert q4.reached == 344
+    assert q4.options["nearest"].design_valid == pytest.approx(0.6240017305588991, abs=1e-12)
+    assert q4.options["nearest"].fixed_upper == pytest.approx(0.5427176551655969, abs=1e-12)
+    assert q4.options["verify_first"].design_valid == pytest.approx(0.05858045564481453, abs=1e-12)
+    assert q4.options["verify_first"].fixed_upper == pytest.approx(0.053670945594958795, abs=1e-12)
+    assert q4.options["check_plan"].fixed_upper == pytest.approx(0.06543022025784062, abs=1e-12)
+    assert q4.options["nearest"].fixed_status is C.Verdict.EXCEEDS
+    assert q4.options["nearest"].design_status is C.Verdict.UNRESOLVED       # the design-valid bound has no lower end
+    assert q4.selected == "verify_first" and q4.hoeffding_min_cdf == pytest.approx(0.3673, abs=1e-4)
+    q27 = C.decision_certificate(TIMEOUT_MENU, {"nearest": 58, "confirm_first": 63, "verify_first": 48, "check_plan": 73},
+                                 {"nearest": 1, "confirm_first": 1, "verify_first": 0, "check_plan": 0}, 0.15,
+                                 distance=TIMEOUT_DIST)
+    assert q27.options["nearest"].design_valid == pytest.approx(0.11711636899262647, abs=1e-12)
+    assert q27.selected == "nearest" and q27.certified                      # the closest certified option wins
+    fixed = C.decision_certificate(TIMEOUT_MENU, {o: b.draws for o, b in q27.options.items()},
+                                   {o: b.harms for o, b in q27.options.items()}, 0.15, distance=TIMEOUT_DIST,
+                                   bound="fixed_in_advance")
+    assert fixed.selected == "nearest" and fixed.upper("nearest") == pytest.approx(0.11734730027273585, abs=1e-12)
+
+
+def test_one_decision_certificate_ties_and_fallback():
+    draws = dict.fromkeys(TIMEOUT_MENU, 120)
+    harms = {"nearest": 30, "confirm_first": 30, "verify_first": 0, "check_plan": 0}
+    tie = C.decision_certificate(TIMEOUT_MENU, draws, harms, 0.15, distance=TIMEOUT_DIST)
+    assert tie.selected == "verify_first"                                    # same distance and completion: menu order
+    later = C.decision_certificate(TIMEOUT_MENU, draws, harms, 0.15, distance=TIMEOUT_DIST,
+                                   completion={"verify_first": 0.6, "check_plan": 0.8})
+    assert later.selected == "check_plan"                                   # higher estimated completion
+    strict = C.decision_certificate(TIMEOUT_MENU, draws, harms, 0.01, distance=TIMEOUT_DIST)
+    assert strict.selected == "nearest" and not strict.certified and "no guarantee" in strict.reason
+    none = C.decision_certificate(TIMEOUT_MENU, {}, {}, 0.15, distance=TIMEOUT_DIST)
+    assert none.reached == 0 and not none.hoeffding_ok and not none.certified
+    assert all(b.design_valid == 1.0 and (b.fixed_lower, b.fixed_upper) == (0.0, 1.0) for b in none.options.values())
+    few = C.decision_certificate(TIMEOUT_MENU, {"nearest": 1}, {}, 0.99)
+    assert not few.hoeffding_ok and not few.certified and "Hoeffding" in few.reason    # one decision is too few
+    assert all(b.design_valid == 1.0 for b in few.options.values())
+    with pytest.raises(ValueError):
+        C.decision_certificate(TIMEOUT_MENU, {"nearest": 2}, {"nearest": 3}, 0.15)
+    with pytest.raises(ValueError):
+        C.decision_certificate(TIMEOUT_MENU, draws, harms, 0.15, bound="plug_in")
+
+
+def test_one_decision_certificate_rejects_bad_input():
+    """A misspelled option raises; an option never drawn, or a bound without the Hoeffding condition, certifies
+    nothing; lopsided draw counts warn that the collection was not uniformly randomized."""
+    draws = dict.fromkeys(TIMEOUT_MENU, 120)
+    harms = {"nearest": 30, "confirm_first": 30, "verify_first": 0, "check_plan": 0}
+    with pytest.raises(ValueError, match="not on the menu"):
+        C.decision_certificate(TIMEOUT_MENU, {**draws, "check": 117}, harms, 0.15)
+    with pytest.raises(ValueError, match="not on the menu"):
+        C.decision_certificate(TIMEOUT_MENU, draws, {**harms, "check": 117}, 0.15)
+    with pytest.warns(UserWarning, match="uniformly at random"):
+        lopsided = C.decision_certificate(TIMEOUT_MENU, {"nearest": 400}, {}, 0.15, distance=TIMEOUT_DIST)
+    assert lopsided.certified_options == ["nearest"]                          # the three options never drawn are not
+    assert all(lopsided.options[o].design_status is C.Verdict.UNRESOLVED for o in TIMEOUT_MENU[1:])
+    one = C.decision_certificate(TIMEOUT_MENU, {"nearest": 1}, {}, 1.0)
+    assert not one.hoeffding_ok and not one.certified                         # no valid bound, even at limit 1
+
+
+def test_clopper_pearson_and_hoeffding_condition():
+    assert C.clopper_pearson(0, 0, 0.05) == (0.0, 1.0)
+    lo, hi = C.clopper_pearson(0, 10, 0.05)
+    assert lo == 0.0 and hi == pytest.approx(1 - 0.025 ** (1 / 10))
+    lo, hi = C.clopper_pearson(10, 10, 0.05)
+    assert hi == 1.0 and lo == pytest.approx(0.025 ** (1 / 10))
+    ok, worst = C.hoeffding_condition(452, 4, 0.05)
+    assert ok and worst == pytest.approx(0.36747, abs=1e-5)
+    assert C.hoeffding_condition(0, 4, 0.05) == (False, 0.0)
+    assert C.hoeffding_condition(3, 4, 0.05) == (False, 0.0)                  # fewer decisions than options
+    assert all(4 * C.clopper_pearson(0, n, 0.05 / 4)[1] >= 1 for n in (1, 2, 3))  # nothing was certifiable there

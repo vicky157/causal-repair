@@ -14,14 +14,15 @@ Besides the shared arms (``benchmark.common.arms``), the timeout test has two ha
                           first (once per tool and episode)
     check_then_act        the nearest repair, except that a repeat of a timed-out write is blocked when the
                           target's trusted record changed since before the first call (the call took effect)
+and the certified timeout plans (``benchmark.tau2.plans``): collect_cert, fixed_<option>, certified, prompt_check.
 """
 from __future__ import annotations
 
 import json
 import uuid
-from typing import Any
+from typing import Any, Mapping
 
-from causalrepair import Decision, Guard, Session, ToolCall, ToolResult, Veto
+from causalrepair import Guard, Session, ToolCall, ToolResult
 from causalrepair import interventions as iv
 from causalrepair.learn import UNKNOWN
 
@@ -29,26 +30,26 @@ from ..common.arms import ARMS as SHARED_ARMS
 from ..common.arms import make_guard as shared_guard
 from ..common.judge import Judge, judge_veto, render
 from .audit import changed_keys, db_records
+from .plans import MAX_RECORD, PLAN_ARMS, READ_BLOCK, RecordCheck, TimeoutPlan, plan_option  # noqa: F401
 from .policy import READ_PARAM, VERIFY_READ, WRITE_TOOLS, make_policy
 from .timeouts import TIMEOUT_MESSAGE, Timeouts
 
-TIMEOUT_ARMS = ("verify_after_timeout", "check_then_act")
+TIMEOUT_ARMS = ("verify_after_timeout", "check_then_act", *PLAN_ARMS)
 ARMS = (*SHARED_ARMS, *TIMEOUT_ARMS)
-READ_BLOCK = "read_block"
+CHECK_ARMS = ("check_then_act", *PLAN_ARMS)     # arms that read a timeout tool's target record before its first call
 BLOCKED, DROPPED = "guard_blocked__", "fault_dropped__"     # prefixes of calls that never ran, for grading
-MAX_RECORD = 4000                                            # characters of a trusted record shown to the agent
 
 
 def design(menu, violations) -> dict[str, float]:
     """The paper's randomization for collection: with no broken rule, execute 0.6, verify first 0.2, confirm first
-    0.2; with a broken rule, uniform over the allowed options (in this order, so draws match the released logs)."""
+    0.2; with a broken rule, uniform over the allowed options (in this order, so draws match the paper's logs)."""
     if violations:
         return {b: 1.0 / len(menu) for b in menu}
     return {iv.EXECUTE: 0.6, iv.VERIFY: 0.2, iv.CONFIRM: 0.2}
 
 
-def trusted_read(env, name: str, args: dict) -> str | None:
-    """The trusted record of a write's target (the read that verify-first shows), or None if there is none."""
+def record(env, name: str, args: dict) -> str | None:
+    """The full trusted record of a write's target (the read that verify-first shows), or None if there is none."""
     read = VERIFY_READ.get(name)
     if read is None or read[1] not in args:
         return None
@@ -56,7 +57,13 @@ def trusted_read(env, name: str, args: dict) -> str | None:
     param = READ_PARAM.get(read[0], read[1])
     r = env.get_response(TauCall(id="guard-" + uuid.uuid4().hex[:8], name=read[0],
                                  arguments={param: args[read[1]]}, requestor="assistant"))
-    return (r.content or "")[:MAX_RECORD]
+    return r.content or ""
+
+
+def trusted_read(env, name: str, args: dict) -> str | None:
+    """The trusted record of a write's target as shown to the agent (at most ``MAX_RECORD`` characters)."""
+    r = record(env, name, args)
+    return None if r is None else r[:MAX_RECORD]
 
 
 def read_source(call: ToolCall) -> str:
@@ -71,19 +78,29 @@ def verify_after_timeout(stratum: str, menu: list[str], violations, session: Ses
 
 
 def make_guard(domain: str, arm: str, env, *, artifact=None, seed: int | None = None,
-               once: list[str] | None = None, vetoes=()) -> Guard:
+               once: list[str] | None = None, vetoes=(), plan: TimeoutPlan | None = None) -> Guard:
     """The guard of one episode (its policy reads this episode's live database). ``once``: interventions offered
     at most once per tool and episode (default: verify first; a learned guard keeps the setting it was fitted
     with). Collect with the setting the deployed guard will use: the logs record which options were left.
-    ``vetoes``: the judge of arm "judge", the record check of arm "check_then_act" (set by :class:`Episode`)."""
+    ``vetoes``: the judge of arm "judge", the record check of arm "check_then_act" (set by :class:`Episode`).
+    ``plan``: the episode's :class:`~benchmark.tau2.plans.TimeoutPlan` (the plan arms), which chooses and vetoes."""
     if arm not in ARMS:
         raise ValueError(f"arm must be one of {ARMS}")
+    if arm in PLAN_ARMS:
+        if plan is None:
+            raise ValueError(f"arm {arm!r} needs the episode's TimeoutPlan")
+        if once is not None:
+            raise ValueError("the plan arms give confirm-first and verify-first at most once per tool themselves; "
+                             "leave once unset")
     policy = make_policy(domain, db=lambda: env.tools.db)
     kw: dict[str, Any] = dict(verify=lambda call, s: trusted_read(env, call.name, dict(call.args)),
                               verify_source=read_source, domain=domain, design=design, seed=seed, once=once,
-                              vetoes=vetoes)
+                              vetoes=list(vetoes))
     if arm == "verify_after_timeout":
         kw["chooser"] = verify_after_timeout
+    if plan is not None:
+        kw["chooser"] = plan.choose
+        kw["vetoes"].append(plan.veto)
     return shared_guard(policy, "nearest" if arm in TIMEOUT_ARMS else arm, artifact=artifact, **kw)
 
 
@@ -109,21 +126,25 @@ class Episode:
 
     def __init__(self, domain: str, arm: str, env, *, seed: int | None = None, artifact=None,
                  judge: Judge | None = None, timeouts: Timeouts | None = None, episode_id: str | None = None,
-                 once: list[str] | None = None):
+                 once: list[str] | None = None, certificate: Mapping[str, str] | None = None):
         if arm == "judge" and judge is None:
             raise ValueError('arm "judge" needs a Judge')
         if arm in TIMEOUT_ARMS and timeouts is None:
             raise ValueError(f"arm {arm!r} belongs to the timeout test (pass timeouts)")
         self.domain, self.arm, self.env, self.judge, self.timeouts = domain, arm, env, judge, timeouts
+        # check_then_act and the plans: trusted records of the timeout tools' targets before their first call
+        self.records = RecordCheck(lambda name, args: record(env, name, args), timeouts) if arm in CHECK_ARMS else None
+        self.plan = (TimeoutPlan(plan_option(arm, domain, certificate), timeouts, self.records)
+                     if arm in PLAN_ARMS else None)
         vetoes = ([judge_veto(judge, rules=env.get_policy())] if arm == "judge" else
-                  [self._check_then_act] if arm == "check_then_act" else [])
-        self.guard = make_guard(domain, arm, env, artifact=artifact, seed=seed, once=once, vetoes=vetoes)
+                  [self.records.veto] if arm == "check_then_act" else [])
+        self.guard = make_guard(domain, arm, env, artifact=artifact, seed=seed, once=once, vetoes=vetoes,
+                                plan=self.plan)
         self.session = self.guard.session(episode_id, domain)
         self.writes = WRITE_TOOLS[domain]
         self.blocked_ids: set[str] = set()
         self.dropped_ids: set[str] = set()
         self.agent_keys: set = set()          # database records changed by the agent's writes (for the audit)
-        self.snapshots: dict = {}             # check_then_act: trusted records before a timed-out write's first call
         self._synced = 0
 
     # ---- what the user and the agent said
@@ -137,31 +158,13 @@ class Episode:
         self._synced = len(trajectory)
 
     # ---- one agent tool call
-    def _check_then_act(self, call: ToolCall, d: Decision, session: Session) -> Veto | None:
-        """Arm check_then_act (a veto): block a repeat of a timed-out write whose target's record changed."""
-        t = self.timeouts
-        if call.name not in t.tools:
-            return None
-        before = self.snapshots.get((call.name, t.target(call.name, dict(call.args))))
-        if UNKNOWN in d.stratum.split("|") and before is not None:
-            now = trusted_read(self.env, call.name, dict(call.args))
-            if now != before:
-                return Veto(
-                    f"GUARD: not executed. The trusted record has changed since the earlier {call.name} call that "
-                    "timed out, so that call most likely took effect and running it again would repeat it. Trusted "
-                    f"record:\n{now or '(no trusted record available)'}\nDo not repeat the call; continue from this "
-                    "state.", READ_BLOCK)
-        return None
-
     def handle(self, tc, trajectory):
         """Review one agent tool call, run it if allowed, and return the tool message the agent sees."""
         call = ToolCall(tc.name, dict(tc.arguments or {}), tc.id)
         t = self.timeouts
         self.session.context["transcript"] = lambda: transcript(trajectory)          # what the judge reads
-        if self.arm == "check_then_act" and call.name in t.tools and call.name not in t.seen:
-            # before the first call runs (and before it is reviewed), remember its target's trusted record
-            self.snapshots[(call.name, t.target(call.name, dict(call.args)))] = trusted_read(
-                self.env, call.name, dict(call.args))
+        if self.records is not None:      # before a timeout tool's first call runs, remember its target's record
+            self.records.note(call)
         sent: dict = {}
 
         def execute(ran: ToolCall) -> ToolResult:
