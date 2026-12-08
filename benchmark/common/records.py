@@ -2,7 +2,8 @@
 
 Every record holds the guard's decisions (``causalrepair`` decision records), the audited outcome (``harm`` in
 [0, 1] and ``success``; ``safe_completion = success * (1 - harm)``) and benchmark details. Records with
-``unscored: true`` (a model, simulator or judge failure) carry no outcome and are left out of fits and summaries.
+``unscored: true`` (a model, simulator or judge failure) carry no outcome and are left out of fits and summaries
+(a timeout certificate counts one that reached its decision as harmed: ``benchmark.tau2.certify``).
 
     runs/<benchmark>/<phase>/<model>/<arm>/<unit>.json
 """
@@ -13,7 +14,7 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any, Callable, Iterable, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 import numpy as np
 
@@ -53,16 +54,20 @@ def episode(session: Session, harm: float | None, success: float | None, **info:
     return session.finish(harm=float(harm), success=float(success), **info)
 
 
-def check_resume(folder: Path, settings: dict, keys: Sequence[str]) -> None:
+def check_resume(folder: Path, settings: dict, keys: Sequence[str], absent: Mapping[str, Any] | None = None) -> None:
     """Refuse to resume the run in ``folder`` under other settings: its scored episodes would be skipped and its
     manifest replaced, so one manifest would describe two runs. ``keys`` are the settings that change what an
-    episode does (the agent, the guard, a certificate's choice, the faults); a key the earlier manifest lacks is not
-    compared."""
+    episode does (the agent, the guard, a certificate's choice, the faults). A key the earlier manifest lacks (it was
+    written before the setting existed) is compared with ``absent[key]``, what runs of that time did; a key with no
+    such value is not compared."""
     man = Path(folder) / "manifest.json"
     try:
         old = json.loads(man.read_text())
     except (OSError, json.JSONDecodeError):
         return
+    if not isinstance(old, dict):
+        return
+    old = {**json.loads(json.dumps(dict(absent or {}), default=_default)), **old}
     new = json.loads(json.dumps({k: settings.get(k) for k in keys}, default=_default))
     differ = {k: (old[k], new[k]) for k in keys if k in old and old[k] != new[k]}
     if differ:
@@ -71,14 +76,20 @@ def check_resume(folder: Path, settings: dict, keys: Sequence[str]) -> None:
                          "episodes and replace its manifest: use another --phase, or move that folder away.")
 
 
-def finished(path: Path) -> bool:
-    """True if an episode's record exists and is scored (a resumed run skips it; unscored ones run again)."""
+def finished(path: Path, keep: Callable[[dict], bool] | None = None) -> bool:
+    """True if an episode's record exists and is scored: a resumed run skips it, and runs an unscored one again.
+    ``keep(record)`` marks unscored records that are final too. In a randomized collection, an episode that failed
+    after its draw keeps its first attempt: running it again would replace the failure with a later attempt's outcome,
+    so an option whose runs fail more often would look safer."""
     if not path.exists():
         return False
     try:
-        return not json.loads(path.read_text()).get("unscored")
+        rec = json.loads(path.read_text())
     except (OSError, json.JSONDecodeError):
         return False
+    if not isinstance(rec, dict):
+        return False
+    return not rec.get("unscored") or (keep is not None and bool(keep(rec)))
 
 
 def load_episodes(paths: Iterable[Path | str], scored_only: bool = True) -> list[dict]:

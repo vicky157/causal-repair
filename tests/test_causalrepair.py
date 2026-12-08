@@ -500,11 +500,13 @@ def test_openai_adapter_accepts_sdk_objects():
 
 def test_a_negated_or_refused_approval_is_not_a_yes():
     for text in ["Yes, go ahead.", "Sure, please proceed.", "No problem, go ahead.", "Yes. I don't need the receipt.",
-                 "I don't mind. Go ahead.", "Not a problem! Yes, proceed."]:     # a negation counts in its sentence
+                 "I don't mind. Go ahead.", "Not a problem! Yes, proceed.", "Go ahead. Not tomorrow, today.",
+                 "Yes. Not a problem."]:                        # a negation counts in its sentence, before or after
         assert cr.types.affirms(text), text
     for text in ["No, do not proceed.", "I'm not sure about this", "Don't confirm that yet", "That's not correct",
-                 "Not okay", "Absolutely not.", "Wait, is that right?", "Never confirmed that."]:
-        assert not cr.types.affirms(text), text
+                 "Not okay", "Absolutely not.", "Wait, is that right?", "Never confirmed that.", "Okay, not yet.",
+                 "Yes. Not now.", "Yes, go ahead. No, wait.", "Sure. Hold on, let me check."]:
+        assert not cr.types.affirms(text), text                 # ... and a sentence that refuses or defers wins
         assert cr.types.AFFIRM.search(text) or text.startswith("Wait")   # the strict pattern itself is unchanged
     s = cr.Guard(refund_policy(), mode="nearest").session()
     s.user("No, do not proceed.")
@@ -666,6 +668,24 @@ def test_certificate_counts_must_be_whole_numbers():
     with pytest.raises(ValueError, match="whole number"):
         C.hoeffding_condition(452.5, 4, 0.05)
     assert C.hoeffding_condition(452.0, 4, 0.05) == C.hoeffding_condition(452, 4, 0.05)
+
+
+def test_evidence_counts_must_be_whole_numbers():
+    """Transition counts given as fractions raise instead of being truncated: [100, 0.9] is not 100 draws without
+    harm, and would certify a plan at a 5% limit if read as [100, 0]."""
+    model = C.FiniteModel(["ok", "harm"], ["a"], 1, lambda t, s, a: ["ok", "harm"], lambda s: float(s == "harm"))
+    counts = np.zeros((1, 2, 1, 2))
+    counts[0, 0, 0] = [100, 0]
+    ev = C.Evidence(model, counts)                                     # whole numbers stored as floats are fine
+    assert ev.counts.dtype == np.int64 and ev.counts[0, 0, 0].tolist() == [100, 0]
+    for bad in ([100, 0.9], [100, -1], [100, np.nan], [100, np.inf]):
+        counts[0, 0, 0] = bad
+        with pytest.raises(ValueError, match="whole numbers|negative"):
+            C.Evidence(model, counts)
+    with pytest.raises(ValueError, match="shape"):
+        C.Evidence(model, np.zeros((2, 1, 2), dtype=int))
+    with pytest.raises(ValueError, match="whole numbers"):
+        C.Evidence(model, np.zeros((1, 2, 1, 2), dtype=bool))
 
 
 def test_one_decision_certificate_rejects_bad_input():

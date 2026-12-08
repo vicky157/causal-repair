@@ -7,9 +7,11 @@
     python -m benchmark.tau2.run --phase test --arm learned --artifact artifacts/tau2/Qwen3.5-9B.json ...
 
 Each episode writes runs/tau2/<phase>/<model>/<arm>/<domain>/<task>-t<trial>.json and its full message trace next
-to it under traces/. A stopped run resumes: scored episodes are skipped, unscored ones run again. It resumes only
-under the settings it started with (``RUN_SETTINGS``; for arm certified, the certificate's choice): with other
-ones, use another phase name. ``--timeouts`` adds
+to it under traces/. A stopped run resumes: scored episodes are skipped, unscored ones run again, except that in arm
+collect_cert an episode that failed after drawing its plan keeps its first attempt (``to_run``; the certificate
+counts it as harmed). It resumes only under the settings it started with (``RUN_SETTINGS``; for arm certified, the
+certificate's choice): with other ones, use another phase name. Arm certified runs only the agent its certificate
+was issued for. ``--timeouts`` adds
 the ambiguous timeouts (use phases such as collect_timeouts and test_timeouts, and the arms verify_after_timeout and
 check_then_act for the hand-written references).
 
@@ -44,6 +46,7 @@ from ..common.records import check_resume, dump, episode, finished, run_dir, run
 from . import data
 from .audit import audit_state, episode_harm
 from .episode import ARMS, TIMEOUT_ARMS, Episode, guarded_orchestrator
+from .grading import option_of
 from .plans import CHECK_HINT, PLAN_ARMS, agent_policy, load_certificate
 from .timeouts import Timeouts
 
@@ -51,6 +54,21 @@ EPISODE_FAILURES = ("ContextWindowExceededError",)     # errors that are the epi
 # Settings that change what an episode does: a stopped run resumes only under the same ones.
 RUN_SETTINGS = ("arm", "model", "user_model", "judge_model", "artifact", "choice", "timeouts", "p_fault", "p_commit",
                 "once", "thinking", "max_tokens", "max_steps", "unseen", "split")
+
+
+def after_draw(rec: dict) -> bool:
+    """An episode record that drew its timeout plan (it reached the decision)."""
+    return option_of(rec) is not None
+
+
+def to_run(jobs: list[tuple], arm: str) -> tuple[list[tuple], list[Path]]:
+    """The jobs a started or resumed run runs (each job ends with its record's path), and the unscored records it
+    keeps. Unscored episodes run again, except in arm collect_cert once the plan was drawn: the first attempt stays,
+    and the certificate counts it as harmed. Running it again would replace a failure with a later attempt's outcome,
+    so a plan whose runs fail more often would look safer."""
+    keep = after_draw if arm == "collect_cert" else None
+    held = [j[-1] for j in jobs if keep is not None and not finished(j[-1]) and finished(j[-1], keep)]
+    return [j for j in jobs if not finished(j[-1], keep)], held
 
 
 def run_episode(domain: str, task, trial: int, a, agent: Endpoint, user: Endpoint, artifact, judge,
@@ -156,7 +174,10 @@ def main() -> None:
         ap.error('--certificate goes with arm "certified" (and only with it)')
     if a.unseen and (a.domains != "telecom" or a.task_ids):
         ap.error("--unseen runs the unseen telecom tasks: use --domains telecom and no --task-ids")
-    a.choice = load_certificate(a.certificate) if a.certificate else None
+    try:                                        # a certificate covers only the agent whose collection it certifies
+        a.choice = load_certificate(a.certificate, model=a.model) if a.certificate else None
+    except ValueError as exc:
+        ap.error(str(exc))
     tau2_dir = use("tau2")
     agent = Endpoint.agent(a.agent_url, a.model, max_tokens=a.max_tokens, thinking=a.thinking)
     user = Endpoint(a.user_url, a.user_model, max_tokens=2048)
@@ -170,7 +191,11 @@ def main() -> None:
             for d, t, tr in data.units(a.domains.split(","), a.phase, a.trials, a.first_trial, ids, a.limit,
                                        split=split if a.unseen else None)]
     check_resume(base, dict(vars(a), split=split, judge_model=a.judge_model if judge else None), RUN_SETTINGS)
-    jobs = [j for j in jobs if not finished(j[-1])]
+    jobs, held = to_run(jobs, a.arm)
+    if held:
+        print(f"note: {len(held)} episodes failed after drawing their plan (for example {held[0]}); they keep their "
+              "first attempt, which the certificate counts as harmed. To run them again, start a new collection "
+              "(another --phase).", flush=True)
     rev = subprocess.run(["git", "-C", str(tau2_dir), "rev-parse", "HEAD"], capture_output=True, text=True).stdout
     dump(base / "manifest.json", dict(vars(a), split=split, user_model=a.user_model,
                                       judge_model=a.judge_model if judge else None,

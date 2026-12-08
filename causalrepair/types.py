@@ -12,30 +12,36 @@ AFFIRM = re.compile(r"\b(yes|yeah|yep|yup|sure|confirm(ed)?|go ahead|proceed|ple
 # An approval word taken back by a negation just before it in its sentence ("not sure", "don't proceed",
 # "never confirmed") ...
 NEGATED_BEFORE = re.compile(r"(\bnot|n't|\bnever)\W+(\w+\W+){0,2}$", re.I)
-# ... or right after it ("absolutely not", "okay, not yet").
+# ... or right after it in its sentence ("absolutely not", "okay, not yet").
 NEGATED_AFTER = re.compile(r"^\W*not\b", re.I)
-# A reply that opens by refusing or pausing ("No, ...", "Wait.", "Stop!", "Hold on,").
-REFUSAL = re.compile(r"^\W*(no|nope|stop|wait|hold on|cancel)\s*[,.!;:]", re.I)
+# A sentence that refuses, pauses or defers ("No, ...", "Wait.", "Stop!", "Hold on,", "Not now.").
+REFUSAL = re.compile(r"^\W*(no|nope|stop|wait|hold on|cancel|not now|not yet)\s*([,.!?;:]|$)", re.I)
 SENTENCE_END = re.compile(r"[.!?;\n]")
 
 
+def sentences(text: str) -> list[str]:
+    """``text`` cut after each sentence end (``SENTENCE_END``); each piece keeps its end mark."""
+    cuts = [0, *(e.end() for e in SENTENCE_END.finditer(text)), len(text)]
+    return [text[a:b] for a, b in zip(cuts, cuts[1:]) if b > a]
+
+
 def affirms(text: str, pattern: re.Pattern = AFFIRM) -> bool:
-    """True if ``text`` approves: it has an approval word that is not negated ("I'm not sure", "don't proceed",
-    "absolutely not") and it does not open by refusing ("No, ...", "Wait, ..."). A negation counts only in the
-    approval's own sentence: "I don't mind. Go ahead." approves.
+    """True if ``text`` approves: some sentence has an approval word that is not negated in that sentence ("I'm not
+    sure", "don't proceed", "absolutely not"), and no sentence refuses, pauses or defers ("No, ...", "Wait.", "Not
+    now."). A negation counts only in the approval's own sentence, before or after the word: "I don't mind. Go
+    ahead." and "Go ahead. Not tomorrow, today." approve; "Yes. Not now." and "Yes, go ahead. No, wait." do not.
 
     ``pattern.search(text)`` alone is the *strict* rule: any approval word anywhere, so it also accepts "No, do
     not proceed". The tau2-bench port in ``benchmark/tau2`` keeps the strict rule so that it reproduces the
     recorded runs. This check is a heuristic: for important actions, bind the approval to the exact call."""
-    if REFUSAL.search(text):
+    parts = sentences(text)
+    if any(REFUSAL.search(s) for s in parts):
         return False
-
-    def negated(m: re.Match) -> bool:
-        start = max(0, m.start() - 30)
-        ends = [e.end() for e in SENTENCE_END.finditer(text, start, m.start())]
-        return bool(NEGATED_BEFORE.search(text[ends[-1] if ends else start:m.start()])
-                    or NEGATED_AFTER.search(text[m.end():]))
-    return any(not negated(m) for m in pattern.finditer(text))
+    for s in parts:
+        for m in pattern.finditer(s):
+            if not (NEGATED_BEFORE.search(s[max(0, m.start() - 30):m.start()]) or NEGATED_AFTER.search(s[m.end():])):
+                return True
+    return False
 
 
 @dataclass(frozen=True)

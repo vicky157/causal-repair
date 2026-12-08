@@ -131,13 +131,29 @@ def _box(counts: np.ndarray, beta: float, succ: np.ndarray, rows: np.ndarray, me
     return lo, hi, np.where(rows, n, 0)
 
 
+def _counts(counts, shape: tuple) -> np.ndarray:
+    """Transition counts as int64, checked: the model's shape (horizon, states, actions, next states) and whole,
+    nonnegative numbers. A fraction (a rate passed for a count) raises ``ValueError`` rather than being truncated
+    to other evidence."""
+    x = np.asarray(counts)
+    if x.shape != tuple(shape):
+        raise ValueError(f"counts must have shape {tuple(shape)} (horizon, states, actions, next states), not {x.shape}")
+    if x.dtype.kind not in "iu":
+        if x.dtype.kind != "f" or not np.all(np.isfinite(x)) or np.any(x != np.floor(x)):
+            raise ValueError("counts must be whole numbers (observed transitions), not rates or probabilities")
+    if np.any(x < 0):
+        raise ValueError("counts cannot be negative")
+    return x.astype(np.int64)
+
+
 class Evidence:
-    """Simultaneous interval bounds on every transition probability, from randomized draws."""
+    """Simultaneous interval bounds on every transition probability, from randomized draws. ``counts[t, s, a, s2]``
+    is how often the next state s2 followed action a in state s at step t (whole numbers)."""
 
     def __init__(self, model: FiniteModel, counts: np.ndarray, beta: float = 0.05, method: str = "clopper_pearson",
                  inputs: np.ndarray | None = None) -> None:
         self.model, self.beta, self.method = model, beta, method
-        self.counts = np.asarray(counts, dtype=np.int64)
+        self.counts = _counts(counts, model.succ.shape)
         rows = self.counts.sum(-1) > 0 if inputs is None else np.asarray(inputs, dtype=bool)
         self.lower, self.upper, self.n = _box(self.counts, beta, model.succ, rows, method)
 

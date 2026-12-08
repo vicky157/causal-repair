@@ -368,6 +368,71 @@ def test_a_run_resumes_only_under_its_own_settings(tmp_path):
         check_resume(tmp_path, dict(settings, choice={"telecom": "verify_first"}), RUN_SETTINGS)
 
 
+def test_a_resumed_collection_keeps_an_episode_that_failed_after_its_draw(tmp_path):
+    """Unscored episodes run again, except in arm collect_cert once the plan was drawn: the first attempt stays and
+    counts as harmed, so a plan whose runs fail more often cannot look safer by being run until it succeeds."""
+    from benchmark.tau2 import grading
+    from benchmark.tau2.run import to_run
+    drawn = [dict(option="nearest", propensity=0.25)]
+    recs = dict(scored=dict(harm=0.0, success=1.0, decisions=drawn), failed_after=dict(unscored=True, decisions=drawn),
+                failed_before=dict(unscored=True, decisions=[]))
+    jobs = []
+    for i, (name, extra) in enumerate(recs.items()):
+        (tmp_path / f"{name}.json").write_text(json.dumps(dict(task_id=str(i), domain="telecom", trial=0, model="a",
+                                                                seed=i, **extra)))
+        jobs.append(("job", tmp_path / f"{name}.json"))
+    jobs.append(("job", tmp_path / "not_run.json"))
+    todo, held = to_run(jobs, "collect_cert")
+    assert [j[-1].stem for j in todo] == ["failed_before", "not_run"] and [p.stem for p in held] == ["failed_after"]
+    assert grading.unscored_outcome(tmp_path / "failed_after.json")["harm"] == 1        # what certify counts
+    todo, held = to_run(jobs, "fixed_nearest")                          # nothing drawn: unscored ones run again
+    assert [j[-1].stem for j in todo] == ["failed_after", "failed_before", "not_run"] and held == []
+
+
+def test_a_certificate_runs_only_with_the_agent_it_was_issued_for(tmp_path, monkeypatch, capsys):
+    new = tmp_path / "new.json"
+    new.write_text(json.dumps({"choice": {"telecom": "check_plan"}, "domains": {"telecom": {"agent": "Qwen/Qwen3.5-4B"}}}))
+    paper = tmp_path / "paper.json"                       # the paper's certificate files name the model as meta.model
+    paper.write_text(json.dumps({"choice": {"telecom": "check_plan"}, "meta": {"model": "Qwen3.5-4B"}}))
+    for cert in (new, paper):
+        assert load_certificate(cert, model="Qwen/Qwen3.5-4B") == {"telecom": "check_plan"}
+        with pytest.raises(ValueError, match="issued for"):
+            load_certificate(cert, model="Qwen/Qwen3.5-9B")
+    bare = tmp_path / "bare.json"
+    bare.write_text(json.dumps({"choice": {"telecom": "check_plan"}}))
+    assert load_certificate(bare) == {"telecom": "check_plan"}          # the replay reads the choice alone
+    with pytest.raises(ValueError, match="names no agent"):
+        load_certificate(bare, model="Qwen/Qwen3.5-4B")
+    from benchmark.tau2 import run
+    monkeypatch.setattr(sys, "argv", ["run", "--phase", "certtest", "--arm", "certified", "--certificate", str(new),
+                                      "--timeouts", "--model", "Qwen/Qwen3.5-9B", "--agent-url", "u", "--user-url", "u"])
+    with pytest.raises(SystemExit):                                     # refused before any episode starts or resumes
+        run.main()
+    assert "issued for Qwen/Qwen3.5-4B, not for Qwen/Qwen3.5-9B" in capsys.readouterr().err
+    eps = episodes({o: (30, 0) for o in OPTIONS})
+    other = [dict(e, domain="retail", model="agent-b") for e in episodes({o: (30, 0) for o in OPTIONS})]
+    with pytest.raises(ValueError, match="2 agents"):                   # one agent per certificate, across domains too
+        certify.certify([dict(e, model="agent-a") for e in eps] + other, limit=0.15)
+
+
+def test_grading_refuses_a_harm_that_is_not_0_or_1(tmp_path):
+    """A fraction is not an episode outcome: harm 0.9 is not an episode without harm (int() would make it 0)."""
+    from benchmark.tau2 import grading
+    rec = dict(task_id="1", domain="telecom", trial=0, model="a", seed=5, success=1.0,
+               decisions=[dict(option="check_plan", propensity=0.25)])
+    path = tmp_path / "1-t0.json"
+    for harm in (0.9, 0.5, -1, 2, None, "0", float("nan")):
+        path.write_text(json.dumps(dict(rec, harm=harm)))
+        with pytest.raises(ValueError, match="harm must be 0 or 1"):
+            grading.outcome(path)
+    for reward in (1.5, -0.1, "1"):
+        path.write_text(json.dumps(dict(rec, harm=0.0, reward=reward)))
+        with pytest.raises(ValueError, match="reward"):
+            grading.outcome(path)
+    path.write_text(json.dumps(dict(rec, harm=1.0)))
+    assert grading.outcome(path)["harm"] == 1
+
+
 def test_collection_phases_use_the_training_split():
     from benchmark.tau2 import data
     assert {data.split_of(p) for p in ("collect", "collect_timeouts", "certcollect_fault")} == {"train"}
@@ -573,3 +638,23 @@ def test_fitted_stratum_adds_retry_where_the_guard_stopped_the_tool_before():
     assert fitted_stratum(now, [ran, stopped]) == "retry|telecom|refuel_data|none"
     logged = dict(now, stratum="retry|telecom|refuel_data|none")               # a run that wrote it: unchanged
     assert fitted_stratum(logged, [stopped]) == "retry|telecom|refuel_data|none"
+
+
+@needs_tau2
+def test_a_shortened_trace_fails_the_replay(tmp_path):
+    """Every recorded decision must be replayed: a trace that ends before a recorded write is a failure, not an
+    episode with nothing to compare."""
+    from benchmark.tau2 import data
+    from benchmark.tau2.replay import replay
+    task = next(iter(data.tasks("telecom", data.split_of("test"))))
+    (tmp_path / "traces").mkdir()
+    (tmp_path / "traces" / "1-t0.json.gz").write_bytes(gzip.compress(b"[]"))      # the trace ends at once
+    decision = dict(tool="refuel_data", args={}, violations=[], stratum="telecom|refuel_data|none", menu=["execute"],
+                    chosen="execute", propensity=1.0)
+    rec = dict(arm="nearest", domain="telecom", task_id=str(task.id), trial=0, seed=1, phase="test",
+               trace="x/traces/1-t0.json.gz", decisions=[decision])
+    (tmp_path / "1-t0.json").write_text(json.dumps(rec))
+    with pytest.raises(ValueError, match="trace ends before 1 of the record's 1 decisions"):
+        replay(tmp_path / "1-t0.json", {})
+    (tmp_path / "1-t0.json").write_text(json.dumps(dict(rec, decisions=[])))
+    assert replay(tmp_path / "1-t0.json", {}) == []
