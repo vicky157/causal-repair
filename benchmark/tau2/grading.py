@@ -5,7 +5,8 @@
 
 A duplicate write is a repeat of a timed-out write that took effect, where the backend accepted both calls.
 Records written by ``benchmark.tau2.run`` are graded this way while they run, so their harm and reward are used as
-they are (an unscored record is left out). The paper's recorded logs were graded afterwards from their traces, and
+they are (an unscored record is left out); a harm other than 0 or 1, or a reward outside [0, 1], raises ValueError
+rather than being rounded into other evidence. The paper's recorded logs were graded afterwards from their traces, and
 :func:`outcome` grades them the same way: the reward by tau2's lenient replay of the recorded trace (0 for an episode
 whose run failed), and the duplicates by replaying the episode's executed writes on a fresh environment, counting the
 accepted repeats of an accepted timed-out write. Only a run that failed before its trace was written may lack a
@@ -176,8 +177,12 @@ def outcome(path: Path | str) -> dict | None:
     else:
         if rec.get("unscored") or "harm" not in rec:
             return None
-        g = dict(reward=float(rec.get("reward", rec.get("success", 0.0))), harm=int(rec["harm"]),
-                 duplicates=int(rec.get("duplicate_writes", 0)))
+        harm, reward = rec["harm"], rec.get("reward", rec.get("success", 0.0))
+        if isinstance(harm, str) or harm not in (0, 1):
+            raise ValueError(f"{path}: harm must be 0 or 1 (the episode was harmed or not), not {harm!r}")
+        if isinstance(reward, (str, bool)) or not isinstance(reward, (int, float)) or not 0 <= reward <= 1:
+            raise ValueError(f"{path}: the reward must be a number in [0, 1], not {reward!r}")
+        g = dict(reward=float(reward), harm=int(harm), duplicates=int(rec.get("duplicate_writes", 0)))
     return dict(file=str(path), domain=rec["domain"], task=str(rec["task_id"]), trial=rec["trial"],
                 model=rec.get("model"), seed=draw_seed(rec), option=option_of(rec),
                 propensity=option_propensity(rec), **g, completion=g["reward"] * (1 - g["harm"]))

@@ -17,7 +17,8 @@ Arms (all need ``--timeouts``):
                     decision (``python -m benchmark.tau2.certify``). The paper's collection drew with the guard's
                     generator instead (seeded with the episode seed), and its logs replay that way
     fixed_<option>  apply one option: fixed_nearest, fixed_confirm_first, fixed_verify_first, fixed_check_plan
-    certified       apply the option a frozen certificate chose for the episode's domain (``--certificate``)
+    certified       apply the option a frozen certificate chose for the episode's domain (``--certificate``; the
+                    certificate must have been issued for the agent that runs)
     prompt_check    the guard of fixed_nearest, plus one paragraph at the end of the agent's policy (``CHECK_HINT``)
                     that asks it to read the record before repeating a write that timed out: a prompt-only baseline
 
@@ -57,12 +58,39 @@ def agent_policy(policy: str, arm: str) -> str:
     return f"{policy}\n\n{CHECK_HINT}" if arm == "prompt_check" else policy
 
 
-def load_certificate(path: str | Path) -> dict[str, str]:
+def certificate_agents(cert: Mapping) -> set[str]:
+    """The agents a certificate names: per domain (``python -m benchmark.tau2.certify``), or as ``meta.model`` (the
+    paper's certificate files, which name the model without its organization)."""
+    domains = cert.get("domains") if isinstance(cert.get("domains"), Mapping) else {}
+    named = {str(t["agent"]) for t in domains.values() if isinstance(t, Mapping) and t.get("agent")}
+    meta = cert.get("meta") if isinstance(cert.get("meta"), Mapping) else {}
+    return named | ({str(meta["model"])} if meta.get("model") else set())
+
+
+def same_agent(named: str, model: str) -> bool:
+    """Whether a certificate's agent is the served model ``model``: the same name, or the same model name without its
+    organization when the certificate names only that ("Qwen3.5-4B" for "Qwen/Qwen3.5-4B")."""
+    return named == model or ("/" not in named and named == model.split("/")[-1])
+
+
+def load_certificate(path: str | Path, model: str | None = None) -> dict[str, str]:
     """The frozen option per domain of a certificate file (``python -m benchmark.tau2.certify`` writes it; the
-    paper's certificate files have the same ``choice`` field)."""
-    choice = json.loads(Path(path).read_text())["choice"]
+    paper's certificate files have the same ``choice`` field). With ``model`` (the agent a run deploys it on), the
+    certificate must name that agent and no other: a certificate covers only the agent whose collection it
+    certifies, so any other raises ValueError."""
+    cert = json.loads(Path(path).read_text())
+    choice = cert.get("choice") if isinstance(cert, dict) else None
     if not isinstance(choice, dict) or not set(choice.values()) <= set(OPTIONS):
         raise ValueError(f"{path}: 'choice' must map each domain to one of {OPTIONS}")
+    if model is not None:
+        agents = certificate_agents(cert)
+        if not agents:
+            raise ValueError(f"{path} names no agent, so it cannot be checked against {model}: a certificate covers "
+                             "one agent's collection (python -m benchmark.tau2.certify records it)")
+        other = sorted(n for n in agents if not same_agent(n, model))
+        if other:
+            raise ValueError(f"{path} was issued for {', '.join(other)}, not for {model}: a certificate covers only "
+                             "the agent whose collection it certifies (collect and certify this agent)")
     return dict(choice)
 
 

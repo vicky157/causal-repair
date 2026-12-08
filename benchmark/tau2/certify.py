@@ -23,7 +23,8 @@ arm "certified" of ``benchmark.tau2.run`` reads its ``choice``. It also grades t
 (graded from their traces, as the paper did).
 
 Three rules keep the bound's assumptions true of the data:
-    one agent        a certificate covers one agent's collection; episodes of several agents raise ValueError
+    one agent        a certificate covers one agent's collection; episodes of several agents raise ValueError, and
+                     arm "certified" of ``benchmark.tau2.run`` refuses a certificate issued for another agent
     one draw a seed  episodes whose options were drawn with the same seed drew the same option, so they are not
                      independent draws: only the first of them (by task, then trial) counts, a rule that looks at
                      neither options nor outcomes. In the paper's collection 1-9 decisions per agent shared a seed
@@ -154,6 +155,10 @@ def certify(episodes: list[dict], limit: float = 0.15, beta: float = 0.05, bound
     """The frozen certificate (the output file's content) from graded episodes (:func:`grading.outcome`)."""
     if bound not in BOUNDS:
         raise ValueError(f"bound must be one of {BOUNDS}")
+    agents = sorted({str(e["model"]) for e in episodes if e.get("option") and e.get("model")})
+    if len(agents) > 1:                  # also across domains: arm certified runs only the agent a certificate names
+        raise ValueError(f"the episodes come from {len(agents)} agents ({', '.join(agents[:4])}); a certificate "
+                         "covers one agent: certify each agent's collection separately")
     domains = sorted({e["domain"] for e in episodes})
     table = {d: summarize(episodes, d, limit, beta, bound) for d in domains}
     return dict(choice={d: t["choice"] for d, t in table.items()},
@@ -180,7 +185,10 @@ def main() -> None:
         sys.exit(f"{out} exists: a certificate is frozen once written (use --force to overwrite)")
     _quiet()
     files = record_files(a.roots)
-    graded = grade_all(files, a.workers)
+    try:
+        graded = grade_all(files, a.workers)
+    except ValueError as exc:                    # a record whose outcome is not an episode's (harm 0.9, say)
+        sys.exit(f"cannot certify: {exc}")
     scored = [g for g in graded if g is not None]
     if not scored:
         sys.exit("no scored episodes found")
@@ -190,7 +198,10 @@ def main() -> None:
               f"{unscored[0]['file']}; each counts as harmed with no completion, so the bound stays valid",
               file=sys.stderr)
     episodes = scored + unscored
-    cert = certify(episodes, a.limit, a.beta, a.bound)
+    try:
+        cert = certify(episodes, a.limit, a.beta, a.bound)
+    except ValueError as exc:                    # several agents, an option off the menu, a draw that was not uniform
+        sys.exit(f"cannot certify: {exc}")
     cert["data"] = dict(sources=a.roots, records=len(files), scored=len(scored), unscored_at_decision=len(unscored),
                         reached={d: t["reached"] for d, t in cert["domains"].items()},
                         frozen_at=time.strftime("%Y-%m-%d %H:%M:%S"))

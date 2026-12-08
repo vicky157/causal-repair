@@ -8,7 +8,8 @@
 
 Each episode writes runs/carbench/<phase>/<model>/<arm>/<task_id>-t<trial>.json and its message trace under
 traces/ next to it. A stopped run resumes: scored episodes are skipped, unscored ones run again. It resumes only under
-the settings it started with (``RUN_SETTINGS``): with other ones, use another phase name. ``--judge-model`` runs arm
+the settings it started with (``RUN_SETTINGS``): with other ones, use another phase name. A run whose manifest
+predates ``--paper-rules`` ran the paper's rules, so it resumes only with ``--paper-rules``. ``--judge-model`` runs arm
 judge with another judge (openai/gpt-oss-120b); its runs go to the arm folder judge-<model>.
 
 The guard checks calls with the current version of the policy's rules; ``--paper-rules`` runs the paper's version
@@ -51,6 +52,9 @@ REWARD_PARTS = ("r_actions", "r_actions_final", "r_actions_intermediate", "r_too
 # Settings that change what an episode does: a stopped run resumes only under the same ones.
 RUN_SETTINGS = ("arm", "model", "user_model", "judge_model", "artifact", "max_tokens", "thinking", "paper_rules",
                 "split")
+# What runs did before a setting existed: a manifest without paper_rules was written by a runner that had only the
+# paper's rules (as the replay reads a record without ``rules``).
+ABSENT = {"paper_rules": True}
 
 
 def routed(url: str, **fixed):
@@ -190,7 +194,7 @@ def main() -> None:
             for tt, split, i, tid, tr in data.units(a.phase, a.types.split(","), a.trials, a.first_trial,
                                                      a.task_ids.split(",") if a.task_ids else None, a.limit)]
     check_resume(base, dict(vars(a), split=data.split_of(a.phase), judge_model=a.judge_model if judge else None),
-                 RUN_SETTINGS)
+                 RUN_SETTINGS, absent=ABSENT)
     jobs = [j for j in jobs if not finished(j[-1])]
     dump(base / "manifest.json", dict(vars(a), split=data.split_of(a.phase), user_model=a.user_model,
                                       judge_model=a.judge_model if judge else None,

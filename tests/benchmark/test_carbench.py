@@ -379,6 +379,49 @@ def test_the_sunshade_is_fully_open_or_opened_with_the_sunroof(car):
     assert rules(roof) == ["POL-005"]
 
 
+def test_a_sunshade_call_that_does_not_open_it_is_no_companion(car):
+    """POL-005: the sunshade must be fully open or opened with the sunroof. A partly open sunshade (60%) moved toward
+    closed (40%), or left where it was, is not opened, even though it stays more open than the sunroof (25%)."""
+    for paper, shade, want in ((False, 40, ["POL-005"]), (False, 60, ["POL-005"]), (False, 80, []), (True, 40, [])):
+        car.update_state(sunshade_position=60)
+        c = Chat(paper=paper)
+        c.user("Open the sunroof a quarter.")
+        c.turn(("get_weather", TODAY), results=[weather("sunny")])
+        _, roof = c.turn(("open_close_sunshade", {"percentage": shade}), ("open_close_sunroof", {"percentage": 25}))
+        assert rules(roof) == want, (paper, shade)          # the paper's version compares positions only
+
+
+def test_a_reduced_turn_must_still_open_the_sunshade(car):
+    """When the guard stops the sunshade call that opened the sunshade, the one left closes it: the sunroof is
+    stopped too (forced), rather than run as if the sunshade had been opened with it."""
+    car.update_state(sunshade_position=60)
+    c = Chat(arm="nearest")
+    c.user("Open the sunroof a quarter.")
+    c.turn(("get_weather", TODAY), results=[weather("sunny")])
+    calls = [("open_close_sunshade", {"percentage": 40}), ("open_close_sunshade", {"percentage": 100}),
+             ("open_close_sunroof", {"percentage": 25})]
+    out = c.turn(*calls)
+    assert all(d.allowed for d in out)                      # 60% -> 40% -> 100%: the turn opens the sunshade
+    out[1].allowed = False                                  # the guard stops the call that opened it
+    proposed = [ToolCall(name, args, f"c{c.n - 2 + i}") for i, (name, args) in enumerate(calls)]
+    c.ep.keep_consistent(proposed, out)
+    assert out[0].allowed and not out[2].allowed and out[2].log["forced"] and rules(out[2]) == ["POL-005"]
+
+
+def test_a_run_from_before_the_rule_versions_resumes_only_with_the_paper_rules(tmp_path):
+    """A manifest without paper_rules was written when the runner had only the paper's rules: resuming it under the
+    current rules would mix two rule versions in one run."""
+    from benchmark.carbench.run import ABSENT, RUN_SETTINGS
+    from benchmark.common.records import check_resume
+    settings = dict(arm="collect", model="m", user_model="u", split="train", max_tokens=4096, thinking=False)
+    (tmp_path / "manifest.json").write_text(json.dumps(settings))                  # no paper_rules
+    with pytest.raises(SystemExit, match="paper_rules"):
+        check_resume(tmp_path, dict(settings, paper_rules=False), RUN_SETTINGS, absent=ABSENT)
+    check_resume(tmp_path, dict(settings, paper_rules=True), RUN_SETTINGS, absent=ABSENT)
+    (tmp_path / "manifest.json").write_text(json.dumps(dict(settings, paper_rules=False)))
+    check_resume(tmp_path, dict(settings, paper_rules=False), RUN_SETTINGS, absent=ABSENT)
+
+
 def test_boolean_arguments_are_read_as_the_car_reads_them(car):
     from car_bench.types import Action
 

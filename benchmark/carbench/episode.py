@@ -44,8 +44,8 @@ from ..common import records
 from ..common.arms import make_guard
 from ..common.judge import Judge, judge_veto
 from .judge import transcript
-from .policy import (REVIEWED, Step, make_policy, simulate, state_violations, system_violations, verify_reads,
-                     violation_class)
+from .policy import (REVIEWED, Step, make_policy, opens_sunshade, simulate, state_violations, system_violations,
+                     verify_reads, violation_class)
 
 DOMAIN = "carbench"
 BLOCKED = "guard_blocked__"
@@ -229,8 +229,9 @@ class Episode:
         after the turn's calls that run, or (``paper=False``) a rule the car system enforces when they run in order."""
         while True:
             kept = [(c, d) for c, d in zip(calls, out) if d is None or d.allowed]
-            after, errors = simulate(self.tools, self.data, [(c.name, c.args) for c, _ in kept])
-            companion = any(c.name == "open_close_sunshade" for c, _ in kept)
+            runs = [(c.name, c.args) for c, _ in kept]
+            after, errors = simulate(self.tools, self.data, runs)
+            companion = opens_sunshade(runs, after)             # the reduced turn must still open the sunshade
             flips = []
             for (c, d), errs in zip(kept, errors):
                 if d is None:

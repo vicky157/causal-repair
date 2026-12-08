@@ -102,7 +102,9 @@ def tau_call(tc: dict, name: str):
 
 def replay(path: Path, artifacts: dict) -> list[dict]:
     """Per-decision comparison of one recorded episode ([] for a run that failed before its trace was written).
-    A record whose trace is missing raises FileNotFoundError: it is a replay failure, not an episode to skip."""
+    A record whose trace is missing raises FileNotFoundError, and one whose trace and decisions do not line up (a
+    write without its decision, or decisions left over when the trace ends) raises ValueError: each is a replay
+    failure, not an episode to skip."""
     import gzip
     from tau2.runner.build import build_environment
 
@@ -152,8 +154,12 @@ def replay(path: Path, artifacts: dict) -> list[dict]:
                 env.get_response(tau_call(tc, name))
                 continue
             if name in WRITE_TOOLS[domain] and i >= n_hist:
-                r = next(decisions)
-                assert r["tool"] == name, (path, r["tool"], name)
+                r = next(decisions, None)
+                if r is None:
+                    raise ValueError(f"the trace has more agent writes than the record's {len(rec['decisions'])} "
+                                     "decisions")
+                if r["tool"] != name:
+                    raise ValueError(f"the trace's write {name} meets the recorded decision on {r['tool']}")
                 call = ToolCall(name, r["args"])
                 if records is not None:      # before a timeout tool's first call, the guard reads its record
                     records.note(call)
@@ -182,6 +188,9 @@ def replay(path: Path, artifacts: dict) -> list[dict]:
             content = res.get("content")
             status = "unknown" if content == TIMEOUT_MESSAGE else ("error" if res.get("error") else "ok")
             session.observe(ToolCall(name, tc.get("arguments") or {}), content, status)
+    left = sum(1 for _ in decisions)
+    if left:                                  # a shortened trace: decisions it never reached were not replayed
+        raise ValueError(f"the trace ends before {left} of the record's {len(rec['decisions'])} decisions")
     return out
 
 
