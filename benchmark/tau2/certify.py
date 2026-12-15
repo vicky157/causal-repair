@@ -7,18 +7,26 @@ The collection (arm collect_cert, ``benchmark.tau2.plans``) drew one option unif
 timeout decision and applied it at every decision of the episode. Each episode that reached the decision is graded
 as in the timeout test (``benchmark.tau2.grading``): harm Y and safe completion F of exactly the plan the certified
 guard deploys. Per domain, with M episodes reaching the decision, N_o of them drawing option o and X_o of those
-ending in harm, :func:`causalrepair.certify.decision_certificate` gives two upper bounds on each option's harm rate:
+ending in harm, :func:`causalrepair.certify.decision_certificate` gives three upper bounds on each option's harm rate:
 
     design-valid       min(1, m * U(X_o; M)), with U the upper end of the two-sided Clopper-Pearson interval at level
                        beta / m and m the menu size. It holds for whichever option is chosen after looking at the
                        data, provided the Hoeffding condition on M holds (checked and recorded; otherwise the bound
                        is 1).
-    fixed in advance   the Clopper-Pearson interval at level beta / m on X_o out of N_o, valid for an option fixed
-                       before the data were seen.
+    conditional        one-sided bound at beta / m given the draw counts, valid for heterogeneous episodes
+                       under independent uniform assignment. Preselect the method before seeing the outcomes.
+    fixed in advance   the two-sided Clopper-Pearson interval at level beta / m on X_o out of N_o, as specified
+                       before the original experiment.
+
+Given the draw counts, the conditional and fixed-in-advance bounds both cover an option's average over all M
+decisions however the tasks differ in risk (the conditional count lemma, docs/trials.md; for the two-sided interval,
+Mattner and Tasto's Theorem 1.12). The file also records what each option changes against the nearest repair
+(``effects``: simultaneous intervals for harm and safe completion from :func:`causalrepair.menu_effects`, where an
+ungraded episode may be a harm or a completion); they describe the logs and do not enter the choice.
 
 The choice is the closest option whose bound (``--bound``, default design-valid) is at most the limit r; ties go to
 the higher estimated safe completion, then menu order. With no certified option the guard keeps the nearest repair
-and the file says that no guarantee holds. The output records both bounds, both choices and the Hoeffding check;
+and the file says that no guarantee holds. The output records all bounds, all choices and the Hoeffding check;
 arm "certified" of ``benchmark.tau2.run`` reads its ``choice``. It also grades the paper's recorded collection logs
 (graded from their traces, as the paper did).
 
@@ -37,12 +45,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 from collections import defaultdict
 from pathlib import Path
 
 from causalrepair.certify import BOUNDS, decision_certificate
+from causalrepair.trial import menu_effects
 
 from ..common.paths import use
 from ..common.records import dump
@@ -108,7 +118,7 @@ def summarize(episodes: list[dict], domain: str, limit: float, beta: float, boun
             raise ValueError(f"{domain}: task {key[0]} trial {key[1]} appears twice ({seen[key]} and {e['file']}); "
                              "pass each collection once, with distinct trial numbers across runs")
         seen[key] = e["file"]
-    off = [e["file"] for e in eps if e["propensity"] is None or abs(e["propensity"] - 1 / len(OPTIONS)) > 1e-9]
+    off = [e["file"] for e in eps if e["propensity"] is None or not abs(e["propensity"] - 1 / len(OPTIONS)) <= 1e-9]
     if off:
         raise ValueError(f"{domain}: {len(off)} episodes did not draw their option uniformly (for example {off[0]}); "
                          "certify a collection of arm collect_cert")
@@ -138,7 +148,22 @@ def summarize(episodes: list[dict], domain: str, limit: float, beta: float, boun
         options[o] = dict(n=ob.draws, harms=ob.harms, harm=ob.harm, distance=ob.distance,
                           completion=ob.completion, reward=mean([e["reward"] for e in by[o]]),
                           design_valid=ob.design_valid, design_status=ob.design_status.value,
+                          conditional=ob.conditional, conditional_status=ob.conditional_status.value,
                           fixed_in_advance=[ob.fixed_lower, ob.fixed_upper], fixed_status=ob.fixed_status.value)
+    graded = {o: [e for e in by[o] if not e.get("unscored")] for o in OPTIONS}
+    binary = all(e["harm"] in (0, 1) and e["completion"] in (0, 1) for o in OPTIONS for e in graded[o])
+    effects = None
+    if binary:                           # intervals need 0/1 outcomes (the timeout test's harm and safe completion)
+        fx = menu_effects(OPTIONS, draws, {o: sum(int(e["harm"]) for e in graded[o]) for o in OPTIONS},
+                          {o: sum(int(e["completion"]) for e in graded[o]) for o in OPTIONS}, baseline=OPTIONS[0],
+                          beta=beta, ungraded={o: len(by[o]) - len(graded[o]) for o in OPTIONS})
+        pair = lambda i: [i.lower, i.upper]                                           # noqa: E731
+        effects = dict(baseline=fx.baseline, level=fx.alpha,
+                       options={o: dict(harm=pair(a.harm), completion=pair(a.safe_completion),
+                                        **({} if o == fx.baseline else
+                                           dict(harm_reduction=pair(fx.effects[o].harm_reduction),
+                                                completion_gain=pair(fx.effects[o].completion_gain))))
+                                for o, a in fx.arms.items()})
     return dict(choice=main.selected, certified=main.certified, bound=bound,
                 bound_value=main.upper(main.selected) if main.certified else None, reason=main.reason,
                 agent=agents[0] if agents else None, reached=main.reached,
@@ -148,7 +173,7 @@ def summarize(episodes: list[dict], domain: str, limit: float, beta: float, boun
                 hoeffding_min_cdf=main.hoeffding_min_cdf,
                 choices={b: dict(choice=c.selected, certified=c.certified,
                                  value=c.upper(c.selected) if c.certified else None) for b, c in certs.items()},
-                options=options)
+                options=options, effects=effects)
 
 
 def certify(episodes: list[dict], limit: float = 0.15, beta: float = 0.05, bound: str = "design_valid") -> dict:
@@ -218,8 +243,17 @@ def main() -> None:
                   f"episode); {t['unscored_counted_as_harm']} ungraded episodes counted as harmed")
         for o, r in t["options"].items():
             print(f"  {o:14s} {r['harms']:3d}/{r['n']:<3d} design-valid {r['design_valid']:.4f}  "
-                  f"fixed in advance {r['fixed_in_advance'][1]:.4f}  completion "
+                  f"conditional {r['conditional']:.4f}  fixed in advance {r['fixed_in_advance'][1]:.4f}  completion "
                   f"{'-' if r['completion'] is None else round(r['completion'], 3)}")
+        if t["effects"]:
+            base = t["effects"]["baseline"]
+            print(f"  against {base} (all intervals hold together with probability at least {1 - cert['beta']:g}):")
+            for o, r in t["effects"]["options"].items():
+                if o != base:
+                    # rounded outward (lower ends down, upper ends up), so the printed intervals still hold
+                    a, c = (math.floor(x[0] * 1000) / 1000 for x in (r["harm_reduction"], r["completion_gain"]))
+                    b, d = (math.ceil(x[1] * 1000) / 1000 for x in (r["harm_reduction"], r["completion_gain"]))
+                    print(f"  {o:14s} harm reduction [{a:+.3f}, {b:+.3f}]  completion gain [{c:+.3f}, {d:+.3f}]")
 
 
 if __name__ == "__main__":

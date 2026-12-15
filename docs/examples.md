@@ -5,7 +5,7 @@ nav_order: 10
 
 # Examples
 
-The `examples/` folder has five complete programs. They run offline: none of them needs a model server or an API
+The `examples/` folder has six complete programs. They run offline: none of them needs a model server or an API
 key. Run them from the root of the repository, after `pip install -e .`.
 
 | file | what it shows |
@@ -15,6 +15,7 @@ key. Run them from the root of the repository, after `pip install -e .`.
 | [`03_certified_plans.py`](https://github.com/vicky157/causal-repair/blob/main/examples/03_certified_plans.py) | prove the risk of repair plans after a payment timeout |
 | [`04_openai_style_agent.py`](https://github.com/vicky157/causal-repair/blob/main/examples/04_openai_style_agent.py) | the guard inside an OpenAI-style tool-calling loop |
 | [`05_anthropic_async_agent.py`](https://github.com/vicky157/causal-repair/blob/main/examples/05_anthropic_async_agent.py) | async tools, the Anthropic message format, and a veto |
+| `06_first_disagreement.py` | randomize between two whole policies and gate deployment |
 
 ## 1. Quickstart
 
@@ -101,3 +102,12 @@ refund limit that is not part of the policy. The first refund runs. The veto sto
 decisions: [('A7', 'execute'), ('B2', 'daily_limit')]
 orders: {'A7': {'paid': 40.0, 'refunded': 40.0}, 'B2': {'paid': 300.0, 'refunded': 0.0}}
 ```
+
+## 6. Test a learned guard at first disagreement
+
+```bash
+python examples/06_first_disagreement.py
+```
+
+Fit a payment guard, randomize between it and nearest at the first disagreement on fresh episodes,
+then enumerate every backend outcome to compare three policies. See [Test a learned guard](trials.md).

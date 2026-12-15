@@ -97,6 +97,7 @@ answers back to the model as the tool's result.
 | connect my agent (OpenAI style, Anthropic, async) | [Connect your agent](connect.md) |
 | choose how the guard decides | [Choose a mode](modes.md) |
 | learn from data which repair is safest | [Learn from logs](learn.md) |
+| test whether a learned guard improves on nearest | [Test a learned guard](trials.md) |
 | prove a risk limit in a simulator | [Certified plans](certify.md) |
 | add my own checks, options and messages | [More options](customize.md) |
 | run the ready-made examples | [Examples](examples.md) |

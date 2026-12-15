@@ -13,7 +13,7 @@ Everything below can be imported from `causalrepair`, except where a module name
 ```text
 Guard(policy, mode="nearest", *, artifact=None, rule="risk", verify=None, verify_source="", domain=None,
       tool_class=None, stratify=None, once=None, extra=(), options=None, design=logging_design, chooser=None,
-      vetoes=(), message=None, log=None, is_unknown=is_timeout, unknown_message=..., seed=None)
+      vetoes=(), message=None, log=None, is_unknown=is_timeout, unknown_message=..., seed=None, gate=None)
 ```
 
 The settings shared by all conversations.
@@ -21,8 +21,8 @@ The settings shared by all conversations.
 | argument | meaning |
 |---|---|
 | `policy` | the rules (`Policy`) |
-| `mode` | `"off"`, `"block"`, `"feedback"`, `"nearest"`, `"collect"` or `"learned"` ([Choose a mode](modes.md)) |
-| `artifact` | a fitted `Artifact`; needed for `mode="learned"` |
+| `mode` | `"off"`, `"block"`, `"feedback"`, `"nearest"`, `"collect"`, `"learned"`, `"trial"` or `"gated"` ([Choose a mode](modes.md)) |
+| `artifact` | a fitted `Artifact`; needed for learned, trial and gated modes |
 | `rule` | how a learned guard picks: `"risk"` or `"matched"` |
 | `verify` | `verify(call, session) -> str or None`: a trusted read for the `verify_first` option |
 | `verify_source` | the name of that read, or `verify_source(call) -> str` |
@@ -39,7 +39,8 @@ The settings shared by all conversations.
 | `log` | a JSON-lines file; every finished episode is added to it |
 | `is_unknown` | `is_unknown(exception_or_result) -> bool`: when a result counts as unknown (default: a `TimeoutError`, including asyncio's on Python 3.10). A call interrupted while it runs (cancelled, `KeyboardInterrupt`) is also recorded as unknown, and the interruption is raised again |
 | `unknown_message` | what the agent sees after an exception that counts as unknown |
-| `seed` | the seed of the random picks in `mode="collect"` |
+| `seed` | the seed of the random picks in collect or trial mode |
+| `gate` | supply a trial certificate's `Gate` in gated mode only |
 
 Methods and attributes:
 
@@ -63,7 +64,7 @@ One conversation. Get it from `guard.session(...)`.
 | `await acall(call, execute, args=None, *, raise_errors=False) -> Reply` | the same, with an executor that may be `async` |
 | `review(call, args=None) -> Decision` | decide, without running anything |
 | `observe(call, result, status="ok", args=None)` | report a call that ran outside the session, with status `"ok"`, `"error"` or `"unknown"` |
-| `finish(harm, success, **info) -> dict` | close the episode with its outcome (each between 0 and 1) and return its record |
+| `finish(harm, success, **info) -> dict` | close the episode with its outcome (each between 0 and 1) and return its record. In a trial or a gated deployment use `finish(None, None)` for a missing audit: the episode stays in the log with no outcome |
 
 `call` can be a `ToolCall`, or a tool name together with `args`.
 
@@ -221,6 +222,30 @@ contain them. See [Learn from logs](learn.md).
 
 `load_episodes(*paths) -> list[dict]` reads episodes from JSON-lines files, JSON files or folders.
 
+## First-disagreement trials
+
+```text
+trial_certificate(episodes, *, limit, beta=0.05, min_reduction=0., min_completion_gain=0.) -> TrialCertificate
+```
+
+Pass complete `mode="trial"` episodes from one frozen design. The result includes a `gate` for
+`Guard(..., mode="gated", artifact=art, gate=report.gate)`, `comparisons` by first disagreement,
+`episodes`, `agreements` and `overall` effects relative to nearest. Each comparison has `nearest`
+and `learned` arms with counts and intervals, and `effects` for the learned continuation. Effects
+include `harm_reduction`, `completion_gain`, `prevented` and `induced`, each with `lower` and `upper`.
+Only enabled groups have an absolute risk limit. See [trial assumptions and examples](trials.md).
+
+```text
+menu_effects(menu, draws, harms, completions, *, baseline=None, beta=0.05, ungraded=None) -> MenuEffects
+```
+
+The same intervals for the options of a one-decision menu, from counts: `draws`, `harms` and safe
+`completions` per option (so `harms + completions <= draws`), and optionally `ungraded` draws. The result
+has `arms` (each option's counts and its `harm` and `safe_completion` intervals), `effects` (every other
+option against `baseline`, default the first on the menu), `reached`, `beta` and `alpha` (`beta / (4 m)`, the
+error of each limit). `supported(limit, min_reduction=0., min_completion_gain=0.)` lists the options that
+pass the gate's three tests. See [Compare the options of one menu](trials.md#compare-the-options-of-one-menu).
+
 ## Chat formats (causalrepair.adapters)
 
 | function | what it does |
@@ -287,16 +312,19 @@ Certify one recurring decision from randomized episodes: `draws[o]` episodes rea
 `o`, and `harms[o]` of them ended in harm. `distance` is each option's distance from the agent's proposal (default
 0), `completion` an estimate that breaks ties between certified options (then menu order), and `fallback` the option
 used when none is certified (default: the closest). `bound` is `"design_valid"` (m · U(X_o; M) from all M episodes;
-holds for the logged decisions whatever the tasks) or `"fixed_in_advance"` (Clopper-Pearson at `beta / m` on each
+holds for the logged decisions whatever the tasks), `"conditional"` (one-sided given draw counts) or
+`"fixed_in_advance"` (Clopper-Pearson at `beta / m` on each
 option's own draws). An option missing from `draws` or `harms` counts 0; a key that is not on the menu raises
-`ValueError`. An option that was never drawn is never certified, nothing is certified when the Hoeffding condition
-fails, and draw counts that are unlikely under uniform randomization raise a warning.
+`ValueError`. An option that was never drawn is never certified. A failed Hoeffding check disables only `design_valid`.
+Draw counts that are unlikely under uniform randomization raise a warning.
 
 `DecisionCertificate` has `selected`, `certified` (`False`: the fallback, with no guarantee), `bound`, `options`
 (each an `OptionBound` with `draws`, `harms`, `harm`, `distance`, `completion`, `design_valid`, `fixed_lower`,
-`fixed_upper`, `design_status` and `fixed_status`), `reached` (M), `limit`, `beta`, `level` (`beta / m`),
+`fixed_upper`, `conditional`, `design_status`, `conditional_status` and `fixed_status`), `reached` (M), `limit`, `beta`, `level` (`beta / m`),
 `hoeffding_ok`, `hoeffding_min_cdf`, `reason`, `order`, `statuses`, `certified_options` and `upper(name)`.
 
+- `conditional_upper(k, n, alpha)` gives the one-sided upper bound for an arm with k events in n draws.
+  Use a per-tail error budget. See the [conditional count lemma](trials.md#conditional-count-lemma).
 - `clopper_pearson(k, n, level) -> (lower, upper)`: the two-sided interval at error level `level`.
 - `hoeffding_condition(reached, options, beta) -> (ok, smallest tail)`: whether the design-valid bound holds for
   this number of decisions. See [One decision](certify.md#one-decision-from-randomized-episodes).

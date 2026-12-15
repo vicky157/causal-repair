@@ -124,12 +124,17 @@ repair (the agent's retry runs), confirm-first or verify-first (each at most onc
 (block the write when the target's trusted record changed since before the tool's first call, else the nearest
 repair). Arm `collect_cert` draws the plan uniformly at the first decision, with a seed of its own for each domain,
 task and trial (`data.plan_seed`), so different episodes draw independently. `benchmark.tau2.certify` grades each
-episode that reached the decision (harm and safe completion of exactly that plan) and gives two upper bounds on each
+episode that reached the decision (harm and safe completion of exactly that plan) and gives three upper bounds on each
 plan's harm rate (`causalrepair.certify.decision_certificate`): the
 design-valid bound min(1, m·U(X_o; M)), with U the upper end of the two-sided Clopper-Pearson interval at β/m for
 the plan's harms out of all M episodes that reached the decision (it holds whichever plan is chosen after seeing
-the data, provided the Hoeffding condition on M holds, which is checked), and the Clopper-Pearson interval at β/m
-on that plan's own episodes (valid for a plan fixed in advance). The certificate picks the closest plan whose bound
+the data, provided the Hoeffding condition on M holds, which is checked), the Clopper-Pearson interval at β/m
+on that plan's own episodes (the bound the paper fixed in advance), and a one-sided bound on the same episodes.
+Given the draw counts, the last two also hold however the tasks differ in risk
+([proof](../docs/trials.md#conditional-count-lemma)). Choose the method before seeing outcomes. Use
+`--bound conditional` for the last method. The certificate file also records what each plan changes against
+the nearest repair (`effects`), with intervals for harm and safe completion that hold together.
+The certificate picks the closest plan whose bound
 is at most the limit (r = 0.15, β = 0.05; ties go to the higher estimated safe completion, then menu order). With
 no certified plan the guard keeps the nearest repair and the file says that no guarantee holds. A certificate
 covers one agent's collection (episodes of several agents are refused), and arm `certified` runs only with the
@@ -137,6 +142,20 @@ agent it names. Episodes whose draws used the same seed drew
 the same plan, so only the first of them (by task, then trial) counts. An episode that reached the decision but
 could not be graded counts as harmed, so a plan whose runs fail more often gains nothing. A certificate is never
 overwritten without `--force`, and `--episodes` (each episode's grade) must name another file than `--out`.
+
+Two offline checks are described in [First-disagreement trials](../docs/trials.md).
+The first uses the pinned τ² telecom backend with scripted proposals and fresh or stale reads. The other
+commands only require the aggregate counts in this repository.
+
+```bash
+python -m benchmark.tau2.trial
+python -m benchmark.tau2.sensitivity --across-agents
+python -m benchmark.tau2.sensitivity --across-agents --label-errors 3
+python -m benchmark.tau2.effects
+```
+
+The last command gives each timeout plan against the nearest repair from the counts with one episode per seed
+(`benchmark/tau2/timeout_counts.json`).
 
 Arm `certified` reads the frozen choice (`--certificate`), each `fixed_<plan>` arm applies one plan, and
 `prompt_check` is a prompt-only baseline: the guard of `fixed_nearest`, plus one paragraph at the end of the agent's

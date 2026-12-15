@@ -1,0 +1,44 @@
+{
+  "Qwen3.5-0.8B": {
+    "draws": {"nearest": 96, "confirm_first": 91, "verify_first": 96, "check_plan": 91},
+    "harms": {"nearest": 38, "confirm_first": 36, "verify_first": 0, "check_plan": 0},
+    "completions": {"nearest": 38, "confirm_first": 27, "verify_first": 49, "check_plan": 62},
+    "shared_seeds_in_counts": 0,
+    "source": "The training collection behind the paper's timeout certificates, one episode per draw seed (374 decisions; 5 repeated draws left out by the rule of benchmark.tau2.certify). Every episode was graded."
+  },
+  "Qwen3.5-2B": {
+    "draws": {"nearest": 81, "confirm_first": 82, "verify_first": 88, "check_plan": 72},
+    "harms": {"nearest": 34, "confirm_first": 28, "verify_first": 0, "check_plan": 0},
+    "completions": {"nearest": 44, "confirm_first": 52, "verify_first": 70, "check_plan": 61},
+    "shared_seeds_in_counts": 0,
+    "source": "The training collection behind the paper's timeout certificates, one episode per draw seed (323 decisions; 7 repeated draws left out by the rule of benchmark.tau2.certify). Every episode was graded."
+  },
+  "Qwen3.5-4B": {
+    "draws": {"nearest": 87, "confirm_first": 85, "verify_first": 89, "check_plan": 75},
+    "harms": {"nearest": 35, "confirm_first": 34, "verify_first": 0, "check_plan": 0},
+    "completions": {"nearest": 51, "confirm_first": 49, "verify_first": 87, "check_plan": 70},
+    "shared_seeds_in_counts": 0,
+    "source": "The training collection behind the paper's timeout certificates, one episode per draw seed (336 decisions; 8 repeated draws left out by the rule of benchmark.tau2.certify). Every episode was graded."
+  },
+  "Qwen3.5-9B": {
+    "draws": {"nearest": 74, "confirm_first": 78, "verify_first": 85, "check_plan": 70},
+    "harms": {"nearest": 31, "confirm_first": 32, "verify_first": 0, "check_plan": 0},
+    "completions": {"nearest": 42, "confirm_first": 45, "verify_first": 83, "check_plan": 67},
+    "shared_seeds_in_counts": 0,
+    "source": "The training collection behind the paper's timeout certificates, one episode per draw seed (307 decisions; 7 repeated draws left out by the rule of benchmark.tau2.certify). Every episode was graded."
+  },
+  "Qwen3.8-27B": {
+    "draws": {"nearest": 58, "confirm_first": 63, "verify_first": 48, "check_plan": 72},
+    "harms": {"nearest": 1, "confirm_first": 1, "verify_first": 0, "check_plan": 0},
+    "completions": {"nearest": 39, "confirm_first": 41, "verify_first": 29, "check_plan": 45},
+    "shared_seeds_in_counts": 0,
+    "source": "The training collection behind the paper's timeout certificates, one episode per draw seed (241 decisions; 1 repeated draws left out by the rule of benchmark.tau2.certify). Every episode was graded."
+  },
+  "gpt-oss-120b": {
+    "draws": {"nearest": 110, "confirm_first": 113, "verify_first": 104, "check_plan": 116},
+    "harms": {"nearest": 41, "confirm_first": 44, "verify_first": 1, "check_plan": 0},
+    "completions": {"nearest": 40, "confirm_first": 37, "verify_first": 51, "check_plan": 68},
+    "shared_seeds_in_counts": 0,
+    "source": "The training collection behind the paper's timeout certificates, one episode per draw seed (443 decisions; 9 repeated draws left out by the rule of benchmark.tau2.certify). Every episode was graded."
+  }
+}

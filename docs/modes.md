@@ -16,8 +16,10 @@ The **mode** says how the guard picks an option from the menu. You set it when y
 | `nearest` | picks the nearest repair: the closest option on the menu (the default) | no |
 | `collect` | picks an option at random and records the exact chance of each pick | no |
 | `learned` | picks with a guard that was fitted on `collect` logs | yes |
+| `trial` | randomizes once between the nearest and learned guards at first disagreement | yes |
+| `gated` | switches at first disagreement only for groups enabled by a trial certificate | yes |
 
-When no rule is broken, `off`, `block`, `feedback` and `nearest` run the call. `collect` and `learned` may still
+When no rule is broken, `off`, `block`, `feedback` and `nearest` run the call. `collect`, `learned`, `trial` and `gated` may still
 pick another option, such as showing the agent a record to check first.
 
 ## See the difference
@@ -58,6 +60,8 @@ Use the others for these jobs:
 - `block` and `feedback`: simple baselines to compare with.
 - `collect` and `learned`: when some allowed options are safer than others and you want data to tell which one.
   See [Learn from logs](learn.md).
+- `trial` and `gated` compare whole continuations on held-out episodes and select by harm and safe completion.
+  See [Test a learned guard](trials.md).
 
 ## The two learned rules
 

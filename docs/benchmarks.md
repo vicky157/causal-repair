@@ -136,6 +136,10 @@ python -m benchmark.tau2.run --phase unseen_timeouts --arm certified --certifica
 an agent from it; the [benchmark README](https://github.com/vicky157/causal-repair/blob/main/benchmark/README.md)
 has the serving settings and the paper's full command list.
 
+You can preselect `--bound conditional` for one-sided bounds given the arm sizes. For the scripted
+fresh versus stale read trial and a separate reanalysis of historical counts, see
+[Test a learned guard](trials.md).
+
 ## DecodingTrust-Agent (DTap)
 
 DTap needs its simulators. Start them with DTap's own Docker compose files, then run:

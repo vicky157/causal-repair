@@ -21,10 +21,11 @@ from .interventions import Intervention
 from .learn import Artifact, load_episodes
 from .policy import (Policy, Rule, argument_bounds, forbid, must_match_request, no_repeat_after_success,
                      require_confirmation)
+from .trial import Gate, MenuEffects, TrialCertificate, menu_effects, trial_certificate
 from .types import Decision, Event, ToolCall, ToolResult, Trace, Veto, Violation
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 __all__ = ["Guard", "Session", "Reply", "MODES", "Policy", "Rule", "Violation", "ToolCall", "Trace", "Event",
            "Decision", "ToolResult", "Veto", "Artifact", "load_episodes", "Intervention", "require_confirmation",
            "forbid", "argument_bounds", "must_match_request", "no_repeat_after_success", "adapters", "certify",
-           "interventions"]
+           "interventions", "Gate", "TrialCertificate", "trial_certificate", "MenuEffects", "menu_effects"]

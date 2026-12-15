@@ -222,13 +222,27 @@ The guard takes the closest certified option and breaks ties by estimated comple
 certified at the same distance, and checking first completes more. With no certified option, `selected` is the
 closest option and `certified` is `False`: the guard has no guarantee, and `reason` says so.
 `bound="fixed_in_advance"` decides instead with the Clopper-Pearson interval at `beta / m` on each option's own
-draws (`fixed_lower`, `fixed_upper`). That interval is exact only if the episodes' tasks were drawn independently,
-and it can also prove an option too risky (`exceeds_limit`).
+draws (`fixed_lower`, `fixed_upper`). Given the draw counts it covers the same average over the logged decisions,
+however the tasks differ ([why](trials.md#conditional-count-lemma)), and it can also prove an option too risky
+(`exceeds_limit`).
+
+### Conditional bounds for heterogeneous tasks
+
+Use `bound="conditional"` to decide with one-sided upper limits given the counts assigned to each
+arm. The target remains the average risk over all reached decisions. Each arm receives a uniform
+subset conditional on those counts. This lets us use the arm's own draw count with a correction
+for heterogeneous outcomes. See the [proof](trials.md#conditional-count-lemma). On the example
+above, the check plan has conditional upper bound 0.0371. Choose the method before looking at
+the outcomes. Only the default `design_valid` method needs the Hoeffding check.
+
+To see what each option changes against the nearest repair, with intervals for harm and for safe
+completion that hold together, use [`menu_effects`](trials.md#compare-the-options-of-one-menu).
 
 ## What you must check yourself
 
 The proofs hold only if these are true. The code cannot check them for you:
 
+- the sampling plan and sample sizes are fixed independently of outcomes, with no optional stopping,
 - each draw is independent, and comes from forcing that action in that state;
 - the state holds everything that matters for what happens next;
 - the environment at deployment behaves like the one you sampled;
