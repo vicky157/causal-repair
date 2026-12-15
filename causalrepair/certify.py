@@ -13,9 +13,10 @@ guard picks one. Each plan gets a verdict: certified (upper bound within the lim
 it) or unresolved. ``certify`` returns the closest certified plan and says whether the data prove it the closest
 plan within the limit (true minimality). ``BudgetPlanner`` keeps a risk budget while an agent replans (Theorem 3).
 
-Assumptions (checked by you, not by this code): draws at each input are independent and come from forcing that
-action (randomized after the proposal is seen); the state holds everything that matters for what happens next;
-the environment at deployment is the one sampled; every call passes the executor.
+Assumptions (checked by you, not by this code): fix the inputs and sample sizes independently of the observed
+transitions (the intervals do not cover optional stopping). Draws at each input are independent and come from
+forcing that action (randomized after the proposal is seen); the state holds everything that matters for what
+happens next; the environment at deployment is the one sampled; every call passes the executor.
 
 One decision in an open-ended benchmark (no resettable simulator, so no finite model):
 
@@ -31,10 +32,19 @@ two-sided Clopper-Pearson interval at level ``beta / m`` for ``harms[o]`` harms 
 decisions, X_o is a sum of M independent Bernoulli variables, so by Hoeffding's (1956) comparison with the binomial
 the bounds of all options hold at once with probability at least ``1 - beta / 2`` whenever the tail condition
 checked by :func:`hoeffding_condition` holds for this M (otherwise no option is certified). The bound fixed in
-advance, the Clopper-Pearson interval at ``beta / m`` on ``harms[o]`` out of ``draws[o]``, is reported next to it;
-it is exact only if the tasks were drawn independently. The guard takes the closest option whose bound is within
+advance, the Clopper-Pearson interval at ``beta / m`` on ``harms[o]`` out of ``draws[o]``, is reported next to it.
+Given the draw counts, the episodes that drew an option are a uniform subset of the M, and their harm count is
+again distributed as a sum of independent Bernoulli variables, now with mean ``draws[o]`` times the same average
+(the conditional count lemma, docs/trials.md). The two-sided Clopper-Pearson interval covers the mean of such a
+sum (Mattner and Tasto, 2015, Theorem 1.12), so this bound holds for the logged decisions too, however the tasks
+differ. The guard takes the closest option whose bound is within
 the limit (ties by estimated completion, then menu order); with none, it falls back to the closest option on the
 menu and records the decision as uncertified (no guarantee).
+
+Alternatively, preselect bound="conditional" for one-sided simultaneous coverage 1 - beta. Conditional on
+assignment counts, each option receives a simple random subset of the reached episodes. The resulting count
+has a Poisson-binomial law even with different risks per episode. See docs/trials.md for proof and assumptions.
+Do not pick the most favorable method after seeing outcomes.
 """
 from __future__ import annotations
 
@@ -62,7 +72,9 @@ class FiniteModel:
 
     def __init__(self, states: Sequence[State], actions: Sequence[Action], horizon: int,
                  successors: Callable[[int, State, Action], Iterable[State]], harm: Callable[[State], float]) -> None:
-        self.states, self.actions, self.T = list(states), list(actions), int(horizon)
+        self.states, self.actions, self.T = list(states), list(actions), whole(horizon, "horizon")
+        if self.T < 1 or not self.states or not self.actions:
+            raise ValueError("need a positive horizon and nonempty states and actions")
         self.si = {s: i for i, s in enumerate(self.states)}
         self.ai = {a: i for i, a in enumerate(self.actions)}
         if len(self.si) != len(self.states) or len(self.ai) != len(self.actions):
@@ -75,8 +87,16 @@ class FiniteModel:
                     for s2 in successors(t, s, a):
                         self.succ[t, self.si[s], self.ai[a], self.si[s2]] = True
         self.y = np.array([float(harm(s)) for s in self.states])
-        if np.any(self.y < 0) or np.any(self.y > 1):
+        if not np.all(np.isfinite(self.y)) or np.any(self.y < 0) or np.any(self.y > 1):
             raise ValueError("harm must lie in [0, 1]")
+
+    def _time(self, t: int, *, terminal: bool = False) -> int:
+        """Reject negative indexing, which would use another step's evidence or policy."""
+        t = whole(t, "time step")
+        last = self.T if terminal else self.T - 1
+        if not 0 <= t <= last:
+            raise ValueError(f"time step must lie in [0, {last}]")
+        return t
 
     def suffix(self, rule: Rule | None) -> np.ndarray:
         """A plan's rule as a stochastic table pi[t, s, a] (uniform where the rule is None)."""
@@ -93,9 +113,10 @@ class FiniteModel:
                         row[self.ai[a]] = p
                 else:
                     row[self.ai[out]] = 1.0
-                if not np.isclose(row.sum(), 1.0) or np.any(row < 0):
+                total = row.sum()
+                if not math.isclose(total, 1.0, rel_tol=1e-12) or np.any(row < 0):
                     raise ValueError(f"rule at (t={t}, state={s!r}) is not a probability over actions")
-                pi[t, self.si[s]] = row
+                pi[t, self.si[s]] = row / total
         return pi
 
 
@@ -143,18 +164,27 @@ def _counts(counts, shape: tuple) -> np.ndarray:
             raise ValueError("counts must be whole numbers (observed transitions), not rates or probabilities")
     if np.any(x < 0):
         raise ValueError("counts cannot be negative")
+    # _box uses float64 for n and n - x + 1. Keep those integers exact and avoid int64 wraparound.
+    if np.any(x.sum(-1, dtype=float) >= 2**53):
+        raise ValueError("each row must contain fewer than 2**53 observations")
     return x.astype(np.int64)
 
 
 class Evidence:
     """Simultaneous interval bounds on every transition probability, from randomized draws. ``counts[t, s, a, s2]``
-    is how often the next state s2 followed action a in state s at step t (whole numbers)."""
+    is how often the next state s2 followed action a in state s at step t (whole numbers). Optional ``inputs``
+    is a fixed mask of shape (horizon, states, actions) indicating which inputs to use."""
 
     def __init__(self, model: FiniteModel, counts: np.ndarray, beta: float = 0.05, method: str = "clopper_pearson",
                  inputs: np.ndarray | None = None) -> None:
+        if not 0 < beta < 1:
+            raise ValueError("beta must lie in (0, 1)")
         self.model, self.beta, self.method = model, beta, method
         self.counts = _counts(counts, model.succ.shape)
-        rows = self.counts.sum(-1) > 0 if inputs is None else np.asarray(inputs, dtype=bool)
+        rows = self.counts.sum(-1) > 0 if inputs is None else np.asarray(inputs)
+        if rows.shape != self.counts.shape[:-1] or not np.all((rows == 0) | (rows == 1)):
+            raise ValueError(f"inputs must be a boolean mask of shape {self.counts.shape[:-1]}")
+        rows = rows.astype(bool, copy=False)
         self.lower, self.upper, self.n = _box(self.counts, beta, model.succ, rows, method)
 
     @classmethod
@@ -164,8 +194,9 @@ class Evidence:
         S, A = len(model.states), len(model.actions)
         counts = np.zeros((model.T, S, A, S), dtype=np.int64)
         for (t, s, a), nxt in draws.items():
+            row = counts[model._time(t), model.si[s], model.ai[a]]
             for s2 in nxt:
-                counts[t, model.si[s], model.ai[a], model.si[s2]] += 1
+                row[model.si[s2]] += 1
         return cls(model, counts, beta, method)
 
     @classmethod
@@ -173,12 +204,16 @@ class Evidence:
                 rng: np.random.Generator, inputs: Iterable[tuple[int, State, Action]] | None = None,
                 beta: float = 0.05, method: str = "clopper_pearson") -> Evidence:
         """Draw ``n`` next states at each input (all inputs by default) from a resettable simulator."""
-        todo = list(inputs) if inputs is not None else [(t, s, a) for t in range(model.T) for s in model.states
-                                                         for a in model.actions]
+        n = whole(n, "sample size")
+        if n < 0:
+            raise ValueError("sample size cannot be negative")
+        todo = ([(model._time(t), s, a) for t, s, a in inputs] if inputs is not None else
+                [(t, s, a) for t in range(model.T) for s in model.states for a in model.actions])
         return cls.from_draws(model, {k: [sample(*k, rng) for _ in range(n)] for k in todo}, beta, method)
 
     def interval(self, t: int, state: State, action: Action) -> dict[State, tuple[float, float]]:
         m, i, j = self.model, self.model.si[state], self.model.ai[action]
+        t = m._time(t)
         return {s2: (float(self.lower[t, i, j, k]), float(self.upper[t, i, j, k]))
                 for k, s2 in enumerate(m.states) if m.succ[t, i, j, k]}
 
@@ -268,6 +303,7 @@ class Certificate:
 
 
 def plan_bounds(ev: Evidence, plan: Plan, t: int, state: State) -> Bounds:
+    t = ev.model._time(t)
     pi = ev.model.suffix(plan.then)
     qlo, qhi, qs = robust_q(ev, pi)
     i, j = ev.model.si[state], ev.model.ai[plan.first]
@@ -277,6 +313,7 @@ def plan_bounds(ev: Evidence, plan: Plan, t: int, state: State) -> Bounds:
 def policy_ok(model: FiniteModel, plan: Plan, t: int, state: State,
               allowed: Callable[[int, State, Action], bool]) -> bool:
     """True if every action the plan can take, on every branch the environment allows, passes ``allowed``."""
+    t = model._time(t)
     pi = model.suffix(plan.then)
     frontier = {(t, model.si[state])}
     first = True
@@ -318,7 +355,7 @@ def certify(ev: Evidence, plans: Sequence[Plan], t: int, state: State, limit: fl
 
 # --------------------------------------------------------------------------------------------- one decision
 
-BOUNDS = ("design_valid", "fixed_in_advance")
+BOUNDS = ("design_valid", "fixed_in_advance", "conditional")
 
 
 def whole(value, what: str) -> int:
@@ -345,6 +382,32 @@ def clopper_pearson(k: int, n: int, level: float) -> tuple[float, float]:
     return lo, hi
 
 
+def conditional_upper(k: int, n: int, alpha: float) -> float:
+    """Upper confidence bound on mean risk across *all* reached episodes, conditional on n assigned.
+
+    The arm must be a uniform size-n subset, with independent binary responses given the assignment and
+    pre-decision histories. Use a per-tail error budget alpha. Mattner & Tasto (2014), Theorem 1.2 applied
+    to the number of non-events, with confidence raised to at least 75% for their simplified formula.
+    """
+    k, n = whole(k, "events"), whole(n, "draws")
+    if not 0 <= k <= n:
+        raise ValueError("need 0 <= events <= draws")
+    if not 0 < alpha < 1:
+        raise ValueError("alpha must lie in (0, 1)")
+    if k == n:  # includes no data
+        return 1.0
+    alpha = min(alpha, 0.25)
+    if k == n - 1:  # ordinary one-sided Clopper-Pearson can undercover here
+        return 1.0 - alpha / n
+    if k == 0:
+        return -math.expm1(math.log(alpha) / n)
+    from scipy.stats import beta as beta_dist
+    upper = float(beta_dist.isf(alpha, k + 1, n - k))
+    if not 0 <= upper <= 1:
+        raise ArithmeticError("could not invert the binomial tail")
+    return upper
+
+
 def hoeffding_condition(reached: int, options: int, beta: float) -> tuple[bool, float]:
     """Whether the design-valid bound of :func:`decision_certificate` holds for ``reached`` decisions and
     ``options`` options at confidence ``1 - beta``, and the smallest tail probability checked.
@@ -368,7 +431,7 @@ def hoeffding_condition(reached: int, options: int, beta: float) -> tuple[bool, 
 
 @dataclass(frozen=True)
 class OptionBound:
-    """The evidence and both bounds for one option of a decision certificate."""
+    """The evidence and bounds for one option of a decision certificate."""
     name: str
     distance: float
     draws: int                     # episodes whose decision drew this option (N_o)
@@ -379,6 +442,8 @@ class OptionBound:
     fixed_upper: float
     design_status: Verdict         # certified (design_valid <= limit) or unresolved
     fixed_status: Verdict          # certified, exceeds (fixed_lower > limit) or unresolved
+    conditional: float = 1.0       # one-sided upper bound given the option counts
+    conditional_status: Verdict = Verdict.UNRESOLVED
 
     @property
     def harm(self) -> float | None:
@@ -391,7 +456,7 @@ class DecisionCertificate:
     """The certificate of one decision: the chosen option and the evidence for every option."""
     selected: str                  # the chosen option (the fallback when none is certified)
     certified: bool                # False: the fallback, with no guarantee
-    bound: str                     # the bound the choice used: "design_valid" or "fixed_in_advance"
+    bound: str                     # the bound the choice used
     options: dict[str, OptionBound]
     reached: int                   # M: episodes that reached the decision
     limit: float
@@ -405,7 +470,8 @@ class DecisionCertificate:
     @property
     def statuses(self) -> dict[str, Verdict]:
         """Each option's verdict under the bound the choice used."""
-        key = "design_status" if self.bound == "design_valid" else "fixed_status"
+        key = {"design_valid": "design_status", "fixed_in_advance": "fixed_status",
+               "conditional": "conditional_status"}[self.bound]
         return {o: getattr(b, key) for o, b in self.options.items()}
 
     @property
@@ -415,7 +481,8 @@ class DecisionCertificate:
     def upper(self, name: str) -> float:
         """The upper bound of an option under the bound the choice used."""
         b = self.options[name]
-        return b.design_valid if self.bound == "design_valid" else b.fixed_upper
+        return {"design_valid": b.design_valid, "fixed_in_advance": b.fixed_upper,
+                "conditional": b.conditional}[self.bound]
 
 
 def decision_certificate(menu: Sequence[str], draws: Mapping[str, int], harms: Mapping[str, int], limit: float,
@@ -430,11 +497,11 @@ def decision_certificate(menu: Sequence[str], draws: Mapping[str, int], harms: M
     distance    each option's distance from the agent's proposal (default 0 for all)
     completion  estimated completion of each option (for example the mean safe completion among its draws)
     fallback    the option used when none is certified (default: the closest option, first in menu order)
-    bound       which bound decides: "design_valid" (default) or "fixed_in_advance"
+    bound       which bound decides: "design_valid" (default), "conditional" or "fixed_in_advance"
 
     Keys that are not on the menu raise ``ValueError``, so a misspelled option cannot pass as one with no harm, and
     so do counts that are not whole numbers (rates passed for counts). An option that was never drawn is never
-    certified, nothing is certified when the Hoeffding condition fails, and a
+    certified. A failed Hoeffding check disables only "design_valid". A
     warning is raised when the draw counts are unlikely under uniform randomization, which the bound assumes.
     """
     menu = list(menu)
@@ -475,12 +542,14 @@ def decision_certificate(menu: Sequence[str], draws: Mapping[str, int], harms: M
         dv = min(1.0, m * clopper_pearson(x[o], reached, level)[1]) if ok else 1.0
         fixed = (Verdict.CERTIFIED if n[o] and hi <= limit else Verdict.EXCEEDS if n[o] and lo > limit
                  else Verdict.UNRESOLVED)
+        cu = conditional_upper(x[o], n[o], level)
         options[o] = OptionBound(o, dist[o], n[o], x[o], comp.get(o), dv, lo, hi,
-                                 Verdict.CERTIFIED if ok and n[o] and dv <= limit else Verdict.UNRESOLVED, fixed)
+                                 Verdict.CERTIFIED if ok and n[o] and dv <= limit else Verdict.UNRESOLVED, fixed,
+                                 cu, Verdict.CERTIFIED if n[o] and cu <= limit else Verdict.UNRESOLVED)
     cert = DecisionCertificate(fallback, False, bound, options, reached, limit, beta, level, ok, worst, "", menu)
     passed = cert.certified_options
     if not passed:
-        why = "" if bound == "fixed_in_advance" or ok else " (the Hoeffding condition fails for this M)"
+        why = "" if bound != "design_valid" or ok else " (the Hoeffding condition fails for this M)"
         cert.reason = f"no option is certified{why}: the fallback {fallback!r} carries no guarantee"
         return cert
     cert.selected = min(passed, key=lambda o: (dist[o], -(comp.get(o) or 0.0), menu.index(o)))
@@ -522,19 +591,27 @@ class BudgetPlanner:
         proper = ev.upper.sum(-1) >= 1.0 - 1e-9     # some next state is declared: the kernel set is not empty
         for t in range(T - 1, -1, -1):
             q = _extremal(self.W[t + 1], ev.lower[t], ev.upper[t], maximize=True)
+            # Roundoff can put a feasible risk just above one. Preserve infinity for dead ends.
+            q = np.where(np.isfinite(q), np.minimum(q, 1.0), np.inf)
             self.QW[t] = np.where(elig[t] & proper[t], q, np.inf)
             self.W[t] = np.min(self.QW[t], axis=-1)
 
     def min_budget(self, t: int, state: State) -> float:
         """The smallest budget that is feasible at (t, state)."""
-        return float(self.W[t, self.m.si[state]])
+        return float(self.W[self.m._time(t, terminal=True), self.m.si[state]])
 
     def admissible(self, t: int, state: State, budget: float) -> list[Action]:
+        if not 0 <= budget <= 1:
+            raise ValueError("budget must lie in [0, 1]")
+        t = self.m._time(t)
         i = self.m.si[state]
         return [a for j, a in enumerate(self.m.actions) if self.QW[t, i, j] <= budget + self.TOL]
 
     def split(self, t: int, state: State, action: Action, budget: float) -> dict[State, float]:
         """Budgets for each next state, fixed before the next state is seen."""
+        if not 0 <= budget <= 1:
+            raise ValueError("budget must lie in [0, 1]")
+        t = self.m._time(t)
         i, j = self.m.si[state], self.m.ai[action]
         if not self.QW[t, i, j] <= budget + self.TOL:
             raise PermissionError("action not admissible at this budget")

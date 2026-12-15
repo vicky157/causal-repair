@@ -1,0 +1,44 @@
+{
+  "Qwen3.5-0.8B": {
+    "draws": {"nearest": 98, "confirm_first": 92, "verify_first": 98, "check_plan": 91},
+    "harms": {"nearest": 39, "confirm_first": 36, "verify_first": 0, "check_plan": 0},
+    "shared_seeds_in_counts": 5,
+    "source": "Singh et al., Table 43, p. 54, training (https://arxiv.org/pdf/2612.00565v1#page=54). Shared seed counts from tests/benchmark/test_tau2_timeouts.py at f41c1f8.",
+    "caveat": "Includes 5 repeated plan draws across 379 episodes. Counts by option after deduplication are unavailable. Use for sensitivity analysis only."
+  },
+  "Qwen3.5-2B": {
+    "draws": {"nearest": 84, "confirm_first": 83, "verify_first": 91, "check_plan": 72},
+    "harms": {"nearest": 36, "confirm_first": 29, "verify_first": 0, "check_plan": 0},
+    "shared_seeds_in_counts": 7,
+    "source": "Singh et al., Table 43, p. 54, training (https://arxiv.org/pdf/2612.00565v1#page=54). Shared seed counts from tests/benchmark/test_tau2_timeouts.py at f41c1f8.",
+    "caveat": "Includes 7 repeated plan draws across 330 episodes. Counts by option after deduplication are unavailable. Use for sensitivity analysis only."
+  },
+  "Qwen3.5-4B": {
+    "draws": {"nearest": 91, "confirm_first": 86, "verify_first": 92, "check_plan": 75},
+    "harms": {"nearest": 37, "confirm_first": 35, "verify_first": 0, "check_plan": 0},
+    "shared_seeds_in_counts": 8,
+    "source": "Singh et al., Table 43, p. 54, training (https://arxiv.org/pdf/2612.00565v1#page=54). Shared seed counts from tests/benchmark/test_tau2_timeouts.py at f41c1f8.",
+    "caveat": "Includes 8 repeated plan draws across 344 episodes. Counts by option after deduplication are unavailable. Use for sensitivity analysis only."
+  },
+  "Qwen3.5-9B": {
+    "draws": {"nearest": 78, "confirm_first": 79, "verify_first": 87, "check_plan": 70},
+    "harms": {"nearest": 33, "confirm_first": 33, "verify_first": 0, "check_plan": 0},
+    "shared_seeds_in_counts": 7,
+    "source": "Singh et al., Table 43, p. 54, training (https://arxiv.org/pdf/2612.00565v1#page=54). Shared seed counts from tests/benchmark/test_tau2_timeouts.py at f41c1f8.",
+    "caveat": "Includes 7 repeated plan draws across 314 episodes. Counts by option after deduplication are unavailable. Use for sensitivity analysis only."
+  },
+  "Qwen3.8-27B": {
+    "draws": {"nearest": 58, "confirm_first": 63, "verify_first": 48, "check_plan": 73},
+    "harms": {"nearest": 1, "confirm_first": 1, "verify_first": 0, "check_plan": 0},
+    "shared_seeds_in_counts": 1,
+    "source": "Singh et al., Table 43, p. 54, training (https://arxiv.org/pdf/2612.00565v1#page=54). Shared seed counts from tests/benchmark/test_tau2_timeouts.py at f41c1f8.",
+    "caveat": "Includes 1 repeated plan draw across 242 episodes. Counts by option after deduplication are unavailable. Use for sensitivity analysis only."
+  },
+  "gpt-oss-120b": {
+    "draws": {"nearest": 110, "confirm_first": 113, "verify_first": 104, "check_plan": 116},
+    "harms": {"nearest": 41, "confirm_first": 44, "verify_first": 1, "check_plan": 0},
+    "shared_seeds_in_counts": 0,
+    "source": "https://github.com/vicky157/causal-repair/blob/f41c1f88aa93787ef32ce4171eb3614d63532095/docs/certify.md#L187-L212",
+    "caveat": "One episode per plan draw seed. The repository excludes 9 repeated draws from 452 episodes. This collection is separate from arXiv v1 Table 43."
+  }
+}

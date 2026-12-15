@@ -14,6 +14,8 @@ Modes:
     "nearest"   the nearest repair: the closest option the policy allows (no data needed)
     "collect"   randomize among the allowed options and log exact probabilities (to fit a learned guard)
     "learned"   choose with a frozen ``Artifact`` fitted on collected logs
+    "trial"     at first disagreement randomize once between nearest and learned, then commit
+    "gated"     commit to learned only in first-disagreement strata enabled by a trial certificate
 A custom ``chooser(stratum, menu, violations, session) -> intervention`` replaces the mode's choice (add a ``call``
 parameter to receive the proposed call too). Vetoes (``vetoes=[...]``) are your own checks after the guard's
 decision, such as a reviewer model or a human: they can stop a call, never run one the guard stopped.
@@ -26,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import copy
 import functools
 import inspect
 import json
@@ -40,9 +43,10 @@ import numpy as np
 from . import interventions as iv
 from .learn import RETRY, UNKNOWN, Artifact, default_nearest
 from .policy import Policy
+from .trial import Gate, _design_id
 from .types import Decision, Event, ToolCall, ToolResult, Trace, Veto, Violation
 
-MODES = ("off", "block", "feedback", "nearest", "collect", "learned")
+MODES = ("off", "block", "feedback", "nearest", "collect", "learned", "trial", "gated")
 UNKNOWN_MESSAGE = "Error: the request timed out. The server did not confirm whether the operation was applied."
 TIMEOUTS = (TimeoutError, asyncio.TimeoutError, concurrent.futures.TimeoutError)   # distinct before Python 3.11
 
@@ -95,7 +99,8 @@ class Guard:
                   timeout, ``TimeoutError`` or asyncio's). A call interrupted while it runs (cancelled, or
                   ``KeyboardInterrupt``) is recorded as unknown too. The next proposal of that tool sees
                   "after_unknown" in its stratum.
-    seed          seed of the randomization in mode "collect"
+    seed          seed of the randomization in mode "collect" or "trial" (independent across workers)
+    gate          a trial certificate's Gate, required in mode "gated"
     """
 
     def __init__(self, policy: Policy, mode: str = "nearest", *, artifact: Artifact | None = None,
@@ -110,13 +115,20 @@ class Guard:
                  vetoes: Iterable[Callable[[ToolCall, Decision, "Session"], "Veto | str | None"]] = (),
                  message: Callable[[Decision, "Session"], Any] | None = None, log: str | Path | None = None,
                  is_unknown: Callable[[Any], bool] = is_timeout,
-                 unknown_message: str = UNKNOWN_MESSAGE, seed: int | None = None) -> None:
+                 unknown_message: str = UNKNOWN_MESSAGE, seed: int | None = None,
+                 gate: Gate | None = None) -> None:
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}")
-        if mode == "learned" and artifact is None:
-            raise ValueError('mode "learned" needs a fitted Artifact')
+        if mode in ("learned", "trial", "gated") and artifact is None:
+            raise ValueError(f'mode "{mode}" needs a fitted Artifact')
+        if (mode == "gated") != (gate is not None):
+            raise ValueError('supply a trial gate exactly in mode "gated"')
+        if mode in ("trial", "gated") and chooser is not None:
+            raise ValueError("a custom chooser would override the trial assignment")
         if rule not in ("risk", "matched"):
             raise ValueError('rule must be "risk" or "matched"')
+        if mode in ("trial", "gated"):
+            artifact = copy.deepcopy(artifact)  # freeze independently of the caller's mutable training object
         self.policy, self.mode, self.artifact, self.rule = policy, mode, artifact, rule
         self.verify, self.verify_source = verify, verify_source
         self.domain, self.tool_class, self.stratify = domain, tool_class, stratify
@@ -142,6 +154,10 @@ class Guard:
         self.is_unknown, self.unknown_message = is_unknown, unknown_message
         self.rng = np.random.default_rng(seed)
         self.episodes: list[dict] = []
+        self.gate = gate
+        self.trial_design = _design_id(self) if mode in ("trial", "gated") else None
+        if gate is not None and gate.design != self.trial_design:
+            raise ValueError("gate does not match the frozen trial design")
 
     def session(self, episode_id: str | None = None, domain: str | None = None, **context: Any) -> Session:
         """Start one episode. ``context`` holds facts your application knows about it, such as who is logged in:
@@ -163,6 +179,7 @@ class Session:
         self.trace = Trace(context=self.context)        # rules see the same dict
         self.records: list[dict] = []
         self.last: Decision | None = None
+        self._use_candidate: bool | None = None  # None until the first disagreement, then fixed
 
     # ---- what happened outside tool calls
     def user(self, text: str) -> None:
@@ -208,6 +225,7 @@ class Session:
 
         nearest = offered(iv.nearest_repair(target, vclass))
         prop, reason = 1.0, g.mode
+        assignment = {}
         if g.chooser is not None:
             kw = {"call": call} if g._chooser_call else {}
             b, reason = g.chooser(stratum, target, vs, self, **kw), "custom"
@@ -224,6 +242,7 @@ class Session:
             keys = list(probs)
             b = keys[g.rng.choice(len(keys), p=np.array([probs[k] for k in keys]))]
             prop = probs[b]
+            assignment.update(assigned=b, probabilities=probs)
         else:
             b, reason = g.artifact.choose(stratum, target, g.rule,
                                           nearest=lambda st, m: offered(default_nearest(st, m)))
@@ -232,17 +251,41 @@ class Session:
         if g.chooser is not None and b in used and b != nearest:
             raise ValueError(f"chooser picked {b!r}, which {call.name} already used in this episode (offered at most "
                              f"once: {sorted(g.once)}); the menu was {target}")
-        to_run = call
-        if b == iv.ARG_REPAIR:                        # the repaired call must itself pass the policy
-            to_run = call.with_args(fixed)
-            if g.policy.recheck_repairs and g.policy.check(to_run, self.trace):
-                b, to_run, reason = offered(iv.FEEDBACK), call, "repair still breaks a rule"
-        allowed = b in iv.RUNS_CALL
-        d = Decision(b, allowed, to_run, call, None if allowed else self._message(b, call, vs), vs, stratum, full,
-                     nearest, prop, reason)
-        rec = d.record()
+        if g.mode in ("trial", "gated"):
+            assignment["candidate"] = b
+            if self._use_candidate is None and b != nearest:
+                if g.mode == "trial":
+                    # One draw per episode. Keep the draw to detect stream reuse across workers.
+                    draw = g.rng.bytes(16)
+                    self._use_candidate = bool(draw[0] & 1)
+                    assignment["trial_draw"] = draw.hex()
+                    prop = 0.5
+                else:
+                    self._use_candidate = stratum in g.gate.enabled
+            if not self._use_candidate:
+                b = nearest
+            assignment["assigned"] = b
+            reason = g.mode
+        try:
+            to_run = call
+            if b == iv.ARG_REPAIR:                        # the repaired call must itself pass the policy
+                to_run = call.with_args(fixed)
+                if g.policy.recheck_repairs and g.policy.check(to_run, self.trace):
+                    b, to_run, reason = offered(iv.FEEDBACK), call, "repair still breaks a rule"
+            allowed = b in iv.RUNS_CALL
+            d = Decision(b, allowed, to_run, call, None if allowed else self._message(b, call, vs), vs, stratum, full,
+                         nearest, prop, reason)
+            rec = d.record()
+        except BaseException:
+            # A read or recheck can fail *after* randomization. Keep the assignment for the audit,
+            # otherwise these failures would selectively remove one arm from the trial.
+            if g.mode in ("trial", "gated"):
+                self.records.append(dict(index=len(self.records), tool=call.name, stratum=stratum,
+                                         menu=full, target_menu=target, nearest=nearest, propensity=prop,
+                                         chosen="review_failed", executed=False, **assignment))
+            raise
         rec.update(target_menu=target, executed_violation=bool(vs) and allowed and b == iv.EXECUTE,
-                   index=len(self.records))
+                   index=len(self.records), **assignment)
         d.log = rec
         self.records.append(rec)
         self.trace.add(Event("guard", rec, call))
@@ -390,15 +433,24 @@ class Session:
         return {name: wrap(name, fn) for name, fn in fns.items()}
 
     # ---- the episode's outcome
-    def finish(self, harm: float, success: float, **info: Any) -> dict:
+    def finish(self, harm: float | None, success: float | None, **info: Any) -> dict:
         """Close the episode with its audited outcome; returns the log record (also kept in ``guard.episodes`` and
-        appended to the guard's ``log`` file)."""
-        if not (0 <= harm <= 1 and 0 <= success <= 1):
-            raise ValueError("harm and success must lie in [0, 1]")
+        appended to the guard's ``log`` file). In a trial use (None, None) for an ungraded episode."""
         g = self.guard
-        ep = dict(id=self.id, domain=self.domain or "all", decisions=self.records, harm=float(harm),
-                  success=float(success), safe_completion=float(success) * (1 - float(harm)),
+        if g.mode == "trial" and harm is None and success is None:
+            safe_completion = None
+        else:
+            if harm is None or success is None or not (0 <= harm <= 1 and 0 <= success <= 1):
+                raise ValueError("harm and success must lie in [0, 1]")
+            harm, success = float(harm), float(success)
+            safe_completion = success * (1 - harm)
+            if g.mode == "trial" and (harm not in (0, 1) or safe_completion not in (0, 1)):
+                raise ValueError("trial harm and safe completion must be binary")
+        ep = dict(id=self.id, domain=self.domain or "all", decisions=self.records, harm=harm,
+                  success=success, safe_completion=safe_completion,
                   mode=g.mode, **info)
+        if g.trial_design is not None:
+            ep["trial_design"] = g.trial_design
         ep.setdefault("once", sorted(g.once))         # Artifact.fit keeps this limit for the deployed guard
         g.episodes.append(ep)
         if g.log is not None:

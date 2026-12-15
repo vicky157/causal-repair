@@ -155,6 +155,8 @@ these figures.
 | `nearest` | the nearest repair | — |
 | `collect` | randomizes among the allowed options, logs exact probabilities | — |
 | `learned` | picks with a frozen `Artifact` | logs from `collect` |
+| `trial` | randomizes between nearest and learned at first disagreement for the rest of the episode | frozen artifact |
+| `gated` | makes that choice using a first-disagreement trial certificate | frozen artifact and gate |
 
 ## Connecting your agent
 
@@ -272,6 +274,29 @@ Predictions are point estimates over coarse strata: test the frozen guard on hel
 Interventions such as `verify_first` are offered at most once per tool and episode (`once=`), but never the step
 the policy itself requires (a missing confirmation).
 
+## When to replace the nearest repair
+
+A fitted guard can get the direction of the effect wrong when earlier repairs change which histories reach a
+later call. The experimental [first-disagreement trial](docs/trials.md) compares whole policies. On fresh
+episodes, randomize **once**, when the two policies first differ. Follow the assigned guard to the end.
+Use the learned continuation only in groups where the trial supports both the harm and safe completion criteria.
+
+```python
+from causalrepair import Guard, trial_certificate
+
+trial = Guard(policy, mode="trial", artifact=artifact, verify=read_record, seed=117)
+# Run a fixed set of fresh episodes. Include every session, even agreements and failures.
+# Call session.finish(harm, success) with binary outcomes or session.finish(None, None) if ungraded.
+report = trial_certificate(trial.episodes, limit=0.05)
+guard = Guard(policy, mode="gated", artifact=artifact, verify=read_record, gate=report.gate)
+```
+
+The limit covers enabled groups only. Other groups stay with nearest, which may itself be risky. On the
+[scripted payment example](examples/06_first_disagreement.py), gating reduced harm from 15% to 5% and raised
+safe completion from 85% to 95%. Running the candidate everywhere had 0% harm and 85% safe completion.
+These are exact toy simulator values. See the [assumptions, proof and τ² experiments](docs/trials.md)
+and [Lean verification of the switching rule](proofs/README.md).
+
 ## Certified plans
 
 For environments you can reset and sample (a simulator, a sandbox), `causalrepair.certify` bounds the risk of
@@ -330,11 +355,15 @@ randomization: with probability at least `1 - beta / 2`, it holds for all option
 decisions whatever the tasks were (the docstring gives the one condition on M it checks). With no
 certified option the guard keeps the closest one and records that it has no guarantee.
 
+Preselect `bound="conditional"` for a one-sided bound given the realized draw counts. It allows heterogeneous
+risks under the randomized design. See the [conditional count proof](docs/trials.md#conditional-count-lemma).
+
 ## Examples
 
 `examples/01_quickstart.py` (no data), `02_learn_from_logs.py` (collect, fit, deploy: double charges 0.195 to
 0.000), `03_certified_plans.py` (the paper's Figure 1), `04_openai_style_agent.py` (a tool-calling loop),
-`05_anthropic_async_agent.py` (async tools, the Anthropic format, and a veto).
+`05_anthropic_async_agent.py` (async tools, the Anthropic format, and a veto), and
+`06_first_disagreement.py` (audit a fitted guard and deploy a gate).
 
 ## Benchmarks
 

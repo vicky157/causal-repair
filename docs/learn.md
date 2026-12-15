@@ -20,6 +20,10 @@ It takes three steps:
    in each situation. You save the result to a file.
 3. **Deploy.** Load the file into a guard with `mode="learned"`. Test it on new tasks before you trust it.
 
+For a causal comparison after fitting, use [first-disagreement trials](trials.md). A fitted ranking can
+reverse when deployment changes which histories reach a later choice. `mode="trial"` measures both whole
+policies on fresh episodes. `mode="gated"` uses the learned continuation only in supported groups.
+
 ## A full example
 
 A checkout agent takes a payment. Sometimes the payment gateway times out and does not say if the charge went

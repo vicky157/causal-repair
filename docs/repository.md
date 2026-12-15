@@ -17,10 +17,11 @@ causal-repair/
 │   ├── interventions.py     the options, their distances, the menu and the nearest repair
 │   ├── types.py             ToolCall, Violation, Trace, Decision, ToolResult, Veto
 │   ├── learn.py             Artifact: fit a learned guard from collect logs
+│   ├── trial.py             first-disagreement trials and gates, and effects of the options of one menu
 │   ├── certify.py           certified plans (FiniteModel, Evidence, Plan, certify, BudgetPlanner) and one-decision
 │   │                        certificates (decision_certificate)
 │   └── adapters.py          helpers for OpenAI-style and Anthropic messages
-├── examples/                five programs that run offline (see Examples)
+├── examples/                six programs that run offline (see Examples)
 ├── benchmark/               the paper's experiments on public benchmarks (see Run the benchmarks)
 │   ├── tau2/                τ²-bench: tasks, policy, episode loop, timeouts, certified timeout plans, runner, replay
 │   ├── dtap/                DecodingTrust-Agent: tasks, policies, simulator clients, runner, replay
@@ -30,6 +31,7 @@ causal-repair/
 │   ├── fetch.py             download the benchmarks at pinned versions
 │   ├── fit.py               fit and freeze a learned guard
 │   └── summarize.py         harm and safe completion for each guard setting
+├── proofs/                  Lean proof of the deterministic switching guarantees
 ├── tests/                   tests of the library and of the benchmark code
 ├── docs/                    this website, the figures of the README, and the logo
 ├── pyproject.toml           package settings
