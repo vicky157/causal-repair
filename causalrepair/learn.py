@@ -288,6 +288,10 @@ class Artifact:
             episodes = load_episodes(episodes)
         elif episodes and all(isinstance(e, (str, Path)) for e in episodes):
             episodes = load_episodes(*episodes)
+        ungraded = [e.get("id") for e in episodes if e.get("harm") is None or e.get("safe_completion") is None]
+        if ungraded:
+            raise ValueError(f"{len(ungraded)} episodes have no audited outcome (for example {ungraded[0]!r}); fit "
+                             "needs harm and safe completion for every episode of a randomized collection")
         kw = dict(dist=dist, order=order, nearest=nearest, min_n=min_n, iters=iters, per_domain=per_domain,
                   pooled=pooled.cells if pooled is not None else None)
         risk = fit_rule(episodes, rule="risk", boot=boot, seed=seed, **kw)

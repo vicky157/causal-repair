@@ -64,7 +64,7 @@ One conversation. Get it from `guard.session(...)`.
 | `await acall(call, execute, args=None, *, raise_errors=False) -> Reply` | the same, with an executor that may be `async` |
 | `review(call, args=None) -> Decision` | decide, without running anything |
 | `observe(call, result, status="ok", args=None)` | report a call that ran outside the session, with status `"ok"`, `"error"` or `"unknown"` |
-| `finish(harm, success, **info) -> dict` | close the episode with its outcome (each between 0 and 1) and return its record. In a trial use `finish(None, None)` for a missing audit |
+| `finish(harm, success, **info) -> dict` | close the episode with its outcome (each between 0 and 1) and return its record. In a trial or a gated deployment use `finish(None, None)` for a missing audit: the episode stays in the log with no outcome |
 
 `call` can be a `ToolCall`, or a tool name together with `args`.
 

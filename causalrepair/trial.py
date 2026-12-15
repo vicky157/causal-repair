@@ -216,8 +216,12 @@ def trial_certificate(episodes: Sequence[dict], *, limit: float, beta: float = 0
     ids, draws = set(), set()
     groups = defaultdict(lambda: defaultdict(list))
     for e in episodes:
-        if e.get("mode") != "trial" or e.get("trial_design") != design:
-            raise ValueError("need one frozen trial design")
+        if e.get("mode") != "trial":
+            raise ValueError(f"need episodes logged in mode 'trial': episode {e.get('id')!r} was logged in mode "
+                             f"{e.get('mode')!r} (a gated deployment's log is not a trial)")
+        if e.get("trial_design") != design:
+            raise ValueError("need one frozen trial design: these episodes come from guards with different "
+                             "artifacts or settings")
         if not e.get("id") or e["id"] in ids:
             raise ValueError("need distinct episode IDs")
         ids.add(e["id"])

@@ -4,7 +4,7 @@ import copy
 import pytest
 
 from causalrepair import Artifact, Guard, Policy, Veto, argument_bounds, forbid, load_episodes, trial_certificate
-from causalrepair.trial import Interval
+from causalrepair.trial import Gate, Interval
 
 
 def guard(mode="trial", seed=11, **kw):
@@ -186,3 +186,38 @@ def test_failed_read_after_randomization_stays_in_the_trial():
     c = cert.comparisons["none"]
     assert cert.agreements == 0 and 0 < c.learned.draws < 20
     assert c.learned.ungraded == c.learned.draws and c.learned.harm == Interval(0, 1)
+
+
+def test_gated_deployment_logs_a_missing_audit(tmp_path):
+    def unavailable(*_):
+        raise TimeoutError
+
+    art = Artifact(table={"none": {"verify_first": dict(n=10, harm_hat=0., F_hat=1.)}}, meta={"limit": .05})
+    design = Guard(Policy(), mode="trial", verify=unavailable, artifact=art, seed=1).trial_design
+    g = Guard(Policy(), mode="gated", verify=unavailable, artifact=art, gate=Gate(design, ("none",)),
+              log=tmp_path / "gated.jsonl")
+    s = g.session()
+    with pytest.raises(TimeoutError):               # the read fails after the gate chose the learned continuation
+        s.review("charge")
+    ep = s.finish(None, None)
+    assert ep["mode"] == "gated" and ep["harm"] is ep["success"] is ep["safe_completion"] is None
+    assert ep["decisions"][0]["assigned"] == "verify_first" and not ep["decisions"][0]["executed"]
+    assert g.episodes == [ep] and load_episodes(tmp_path / "gated.jsonl")[0]["harm"] is None
+    graded = g.session().finish(0.25, 1)            # a gated deployment still takes graded outcomes as before
+    assert graded["safe_completion"] == 0.75
+    # half an outcome is refused, and the modes whose logs are fitted or compared still need the outcome
+    for half in [(None, 1), (0, None)]:
+        with pytest.raises(ValueError, match="both harm and success"):
+            g.session().finish(*half)
+    for mode in ("nearest", "learned", "collect"):
+        other = Guard(Policy(), mode=mode, artifact=art if mode == "learned" else None)
+        with pytest.raises(ValueError, match=f'mode "{mode}" needs both harm and success'):
+            other.session().finish(None, None)
+        with pytest.raises(ValueError, match=r"must lie in \[0, 1\]"):
+            other.session().finish(2, 1)
+    # a gated log is not a trial, and an episode with no outcome cannot be fitted: both say so
+    with pytest.raises(ValueError, match="logged in mode 'gated'"):
+        trial_certificate(g.episodes, limit=.1)
+    with pytest.raises(ValueError, match="no audited outcome"):
+        Artifact.fit(g.episodes)
+

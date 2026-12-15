@@ -435,12 +435,20 @@ class Session:
     # ---- the episode's outcome
     def finish(self, harm: float | None, success: float | None, **info: Any) -> dict:
         """Close the episode with its audited outcome; returns the log record (also kept in ``guard.episodes`` and
-        appended to the guard's ``log`` file). In a trial use (None, None) for an ungraded episode."""
+        appended to the guard's ``log`` file). In a trial or a gated deployment use (None, None) for an episode
+        whose audit is missing (a read that failed after the assignment, say): it stays in the log with no
+        outcome, so a failed audit cannot remove episodes from one side. Other modes need the outcome."""
         g = self.guard
-        if g.mode == "trial" and harm is None and success is None:
+        if harm is None and success is None and g.mode in ("trial", "gated"):
             safe_completion = None
         else:
-            if harm is None or success is None or not (0 <= harm <= 1 and 0 <= success <= 1):
+            if harm is None or success is None:
+                if g.mode in ("trial", "gated"):
+                    raise ValueError("give both harm and success, each in [0, 1], or neither for an episode with "
+                                     "no audited outcome")
+                raise ValueError(f'mode "{g.mode}" needs both harm and success, each in [0, 1]; only modes "trial" '
+                                 'and "gated" log an episode with no audited outcome, with finish(None, None)')
+            if not (0 <= harm <= 1 and 0 <= success <= 1):
                 raise ValueError("harm and success must lie in [0, 1]")
             harm, success = float(harm), float(success)
             safe_completion = success * (1 - harm)

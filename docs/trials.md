@@ -69,6 +69,8 @@ deployed = Guard(**settings, mode="gated", gate=report.gate)
 - Use a unique episode ID and one session per episode. Include every assigned episode and every agreement,
   even if no tools ran. If the audit failed, call `session.finish(None, None)` instead. Both endpoints
   must be binary when graded. Reconcile the log against your planned task list before inference.
+  A gated deployment logs a missing audit the same way, so its log keeps every episode; `trial_certificate`
+  reads trial episodes only and `Artifact.fit` needs an outcome for every episode.
 - Keep each worker's random stream independent of the environment and other workers. Use distinct seeds
   and fresh files. You can load the records with `load_episodes("trial.jsonl")`. Keep them separate from
   training data. The code rejects duplicate IDs, repeated draws and inconsistent assignments.
