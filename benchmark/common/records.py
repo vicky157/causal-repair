@@ -47,8 +47,11 @@ def dump(path: Path, obj: Any) -> None:
 
 
 def episode(session: Session, harm: float | None, success: float | None, **info: Any) -> dict:
-    """The record of a finished episode. ``harm=None`` marks it unscored (kept, but never fitted or counted)."""
+    """The record of a finished episode. ``harm=None`` marks it unscored (kept, but never fitted or counted). In a
+    trial or a gated deployment it is logged with no outcome, so that a certificate still counts its assignment."""
     if harm is None or success is None:
+        if session.guard.mode in ("trial", "gated"):
+            return session.finish(None, None, unscored=True, **info)
         return dict(id=session.id, domain=session.domain or "all", decisions=session.records, unscored=True,
                     mode=session.guard.mode, **info)
     return session.finish(harm=float(harm), success=float(success), **info)

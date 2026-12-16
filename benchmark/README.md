@@ -65,6 +65,7 @@ Every benchmark follows the same three steps, fixed before any test episode runs
 | `learned` | ours, risk-limited rule: the closest option predicted no more harmful than the nearest repair |
 | `matched` | ours, matched-harm rule: at the nearest repair's distance, the option with the best predicted completion |
 | `judge` | baseline: a language model reads the rules, the conversation and the call, and allows or denies it (a veto on the guard: `common.judge.judge_veto`) |
+| `trial`, `gated` | τ²-bench only: a fitted guard on trial against the nearest repair, and the gated guard that the trial certifies (below) |
 
 Each episode is one JSON record under `runs/<benchmark>/<phase>/<model>/<arm>/`, written as soon as it ends, so a
 stopped run resumes where it left off. The τ²-bench and CAR-bench runners resume a folder only under the settings
@@ -140,12 +141,16 @@ no certified plan the guard keeps the nearest repair and the file says that no g
 covers one agent's collection (episodes of several agents are refused), and arm `certified` runs only with the
 agent it names. Episodes whose draws used the same seed drew
 the same plan, so only the first of them (by task, then trial) counts. An episode that reached the decision but
-could not be graded counts as harmed, so a plan whose runs fail more often gains nothing. A certificate is never
+could not be graded counts as harmed in every upper bound, so a plan whose runs fail more often gains nothing.
+Missing grades are not evidence of harm: they can leave a plan unresolved but never show that it exceeds the
+limit, and the file lists them as `ungraded`. A certificate is never
 overwritten without `--force`, and `--episodes` (each episode's grade) must name another file than `--out`.
 
 To certify at a lower limit, top up the collection: run more trials of arm `collect_cert` with new `--first-trial`
 indices, their number fixed from the draw counts alone, and certify both batches with
-`--limit 0.05 --bound fixed_in_advance`. A harm-free plan needs 99 draws of its own for 0.05
+`--limit 0.05 --bound fixed_in_advance --batch-from-trial N`, where N is the top-up's first trial index. The
+bounds then cover all decisions of both batches, whatever their difference in risk. A harm-free plan needs 99
+draws of its own for 0.05, and a few more when its draws are spread unevenly over the batches
 ([how many draws a limit needs](../docs/certify.md#how-many-draws-a-limit-needs)).
 
 Two offline checks are described in [First-disagreement trials](../docs/trials.md).
@@ -161,9 +166,36 @@ python -m benchmark.tau2.effects
 
 The last command gives each timeout plan against the nearest repair from the counts with one episode per seed
 (`benchmark/tau2/timeout_counts.json`). `--counts benchmark/tau2/timeout_counts_topup.json` reads the same
-collections after their top-up, which certifies both checks at a limit of 0.05 for the five Qwen agents.
-The [trial with LLM agents](../docs/trials.md#a-trial-with-llm-agents) ran with the paper's research code;
-`benchmark.tau2.run` has no trial arm.
+collections after their top-up, with each batch's draws: check then act is certified at a limit of 0.05 for
+the five Qwen agents and verify first for four.
+
+**A learned guard on trial.** Arm `trial` computes the nearest repair and a fitted guard at every write. At the
+first write where they differ it assigns the episode to one of them with probability 1/2, with a seed of its own
+for each domain, task and trial (`data.trial_seed`), and that guard acts until the episode ends.
+`benchmark.tau2.gate` groups the episodes by the stratum of that first difference and switches a group on if the
+fitted guard is shown to meet the harm limit, to harm no more than the nearest repair, and to complete no less
+than the margin allows ([First-disagreement trials](../docs/trials.md)). Arm `gated` follows the fitted guard
+only in the groups switched on. A trial and its gate cover one agent, one domain and one fitted guard, and the
+runner refuses a gate made for another. An episode that fails after its assignment keeps its first attempt and
+counts with no outcome. Use a phase with `collect` in its name for the trial, so that it runs the train tasks.
+
+```bash
+P="--timeouts --domains telecom"
+F=benchmark/tau2/llm_trial_data/artifacts/Qwen3.5-9B.json            # the paper's frozen guard, or your own fit
+python -m benchmark.tau2.run --phase collect_trial_timeouts --arm trial --artifact $F --first-trial 50 --trials 8 $P $A
+python -m benchmark.tau2.gate runs/tau2/collect_trial_timeouts/Qwen3.5-9B/trial \
+    --limit 0.15 --min-completion-gain -0.05 --out gates/tau2/Qwen3.5-9B.json
+G="--unseen --first-trial 61 --trials 1 $P"
+python -m benchmark.tau2.run --phase unseen_gate_timeouts --arm nearest $G $A
+python -m benchmark.tau2.run --phase unseen_gate_timeouts --arm learned --artifact $F $G $A
+python -m benchmark.tau2.run --phase unseen_gate_timeouts --arm gated --artifact $F --gate gates/tau2/Qwen3.5-9B.json $G $A
+```
+
+The paper's [trial with LLM agents](../docs/trials.md#a-trial-with-llm-agents) is released in
+`benchmark/tau2/llm_trial_data/`: the three frozen guards, all 1,776 trial episodes, the frozen gates and all
+1,080 test episodes. `python -m benchmark.tau2.llm_trial` recomputes its certificates, gates and intervals from
+them. Those episodes ran with the paper's research code. `python -m benchmark.tau2.replay` checks recorded trial
+runs against this package's guard; on the paper's, both guards' choices agree at all 6,580 recorded writes.
 
 Arm `certified` reads the frozen choice (`--certificate`), each `fixed_<plan>` arm applies one plan, and
 `prompt_check` is a prompt-only baseline: the guard of `fixed_nearest`, plus one paragraph at the end of the agent's

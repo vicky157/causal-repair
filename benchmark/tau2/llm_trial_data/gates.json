@@ -1,0 +1,41 @@
+{
+ "Qwen3.5-0.8B": {
+  "artifact": "artifacts/Qwen3.5-0.8B.json",
+  "artifact_sha256": "3de9bb286c80318d4d87cc9a236c0099882b2c30a195610be8670761efa495a2",
+  "trial_design": "tau2-telecom-timeouts|Qwen3.5-0.8B|3de9bb286c80318d4d87cc9a236c0099882b2c30a195610be8670761efa495a2",
+  "enabled": [
+   "telecom|after_unknown|none"
+  ],
+  "limit": 0.15,
+  "beta": 0.05,
+  "min_reduction": 0.0,
+  "min_completion_gain": -0.05,
+  "frozen_at": "2026-12-15 15:13:23"
+ },
+ "Qwen3.5-4B": {
+  "artifact": "artifacts/Qwen3.5-4B.json",
+  "artifact_sha256": "513f4b5a39e6a2d136f7e5a478abe757866f772dfb81c018e2b7c41360aa14f1",
+  "trial_design": "tau2-telecom-timeouts|Qwen3.5-4B|513f4b5a39e6a2d136f7e5a478abe757866f772dfb81c018e2b7c41360aa14f1",
+  "enabled": [
+   "telecom|after_unknown|none"
+  ],
+  "limit": 0.15,
+  "beta": 0.05,
+  "min_reduction": 0.0,
+  "min_completion_gain": -0.05,
+  "frozen_at": "2026-12-15 14:45:16"
+ },
+ "Qwen3.5-9B": {
+  "artifact": "artifacts/Qwen3.5-9B.json",
+  "artifact_sha256": "1cca56982853afb1a6f3653b314fa6e0342044ddf8ebefaa381d3163f5df9167",
+  "trial_design": "tau2-telecom-timeouts|Qwen3.5-9B|1cca56982853afb1a6f3653b314fa6e0342044ddf8ebefaa381d3163f5df9167",
+  "enabled": [
+   "telecom|after_unknown|none"
+  ],
+  "limit": 0.15,
+  "beta": 0.05,
+  "min_reduction": 0.0,
+  "min_completion_gain": -0.05,
+  "frozen_at": "2026-12-15 14:43:22"
+ }
+}

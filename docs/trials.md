@@ -183,6 +183,23 @@ before its tests: it needs no assumption that tasks are drawn at random. Only th
 the correction at k = n − 1, where it is close to 1 and certifies nothing anyway.
 `tests/test_menu_effects.py` checks this by exact enumeration.
 
+**A collection made in batches.** Suppose a collection is extended and the new batch's size depends on
+earlier draw counts only. Given all the draw counts, the lemma holds in each batch and the batches' counts
+are independent. Option o's pooled count is then a sum of N independent Bernoulli variables with mean
+N Σ w_b p_b. Here p_b is the option's average risk over the decisions of batch b and w_b = n_b / N is the
+batch's share of the option's draws. Every limit above therefore covers Σ w_b p_b, a mixture of the batches
+that differs between options. The average over all decisions is Σ v_b p_b, with v_b = M_b / M the batch's
+share of the decisions, and
+
+```text
+min_b (v_b / w_b) · Σ w_b p_b  ≤  Σ v_b p_b  ≤  max_b (v_b / w_b) · Σ w_b p_b.
+```
+
+So an upper limit times the largest v_b / w_b, and a lower limit times the smallest, cover the common average
+with no assumption on how the batches differ. The same holds for the complements, which is tighter for rates
+near one. Pass `batches=` to `decision_certificate` or `menu_effects`. `tests/test_conditional.py` checks the
+widened interval by exact enumeration and gives a case where the pooled interval misses with certainty.
+
 The same theorem removes a condition from the pooled bound m · U(X; M). There X is a sum of M
 independent Bernoulli variables with mean M p̄/m, so the limit holds for every M when the menu has two
 or more options. The recorded Hoeffding check is the sufficient condition under which the paper's
@@ -259,6 +276,9 @@ them is covered. `supported(limit, min_reduction, min_completion_gain)` lists th
 the gate's three tests against the baseline. Pass `ungraded=` for draws with no grade. Each interval
 then holds whichever way the missing grades fall. A harm upper limit from this family is also a valid
 one-decision bound. It is looser than `bound="conditional"`, which spends its error on m limits.
+Every drawn option needs a count in `harms` and in `completions`: a count that is left out raises an
+error and is never read as zero. For a collection extended by a top-up, pass each batch's draw counts as
+`batches=`, so that the options are compared on [one population](#conditional-count-lemma).
 
 ## Checks on τ² telecom
 
@@ -323,8 +343,32 @@ the payment example, the gate gives up some safety for its certificate. Where th
 in the switched-on group, the gated guards harmed in 3 of 265 episodes. In the groups that stayed with the
 nearest repair they harmed in 29 of 78. The limit covers the switched-on group only.
 
-These runs used the paper's research code with this library's `trial_certificate`. `benchmark.tau2.run`
-has no trial arm.
+**Recompute it.** The repository holds every episode of this trial, and one command recomputes the tables
+above from them with this library alone:
+
+```bash
+python -m benchmark.tau2.llm_trial
+```
+
+`benchmark/tau2/llm_trial_data/` has four parts:
+
+- `artifacts/`: the three learned guards, frozen before the trial. Each gate names its guard's SHA-256.
+- `trial/`: all 1,776 trial episodes. Each gives the two guards' choices at every write, the draw at
+  their first disagreement and the graded outcome.
+- `gates.json`: the gate frozen from each trial, before the test ran.
+- `test_units.jsonl`: all 1,080 test episodes, with the group of the first disagreement and the guard
+  that the gated arm followed.
+
+The command fits each gate again with `trial_certificate`, checks it against the frozen one, and
+recomputes the test's differences and intervals (bootstrap over tasks, 2,000 draws, seed 0).
+Traces of the conversations are not included.
+
+**Run your own.** The episodes above ran with the paper's research code. Arms `trial` and `gated` of
+`benchmark.tau2.run` follow the same rule with this library, and `benchmark.tau2.gate` freezes the gate
+([commands](benchmarks.md)). We replayed the recorded episodes of the trial and of the gated test arm
+through the library's guard. At all 6,580 writes of the 2,126 episodes that kept a trace, it made the
+nearest repair's choice and the learned guard's choice exactly as recorded. Ten failed runs kept no trace. A new run draws each assignment from another random stream,
+so it repeats the design and not these draws. We have not rerun the trial with the public arms.
 
 ### Sensitivity of the published timeout results
 
@@ -416,15 +460,19 @@ chose, and no switch for 27B.
 
 **With more draws.** After the paper's tests the five Qwen collections were
 [topped up](certify.md#how-many-draws-a-limit-needs) with 2,294 episodes.
-`benchmark/tau2/timeout_counts_topup.json` holds both batches together, and gpt-oss-120b's counts unchanged.
+`benchmark/tau2/timeout_counts_topup.json` holds both batches together with each batch's draws, and
+gpt-oss-120b's counts unchanged. The options' draws are spread differently over the two batches, so every
+interval is taken over all decisions of both.
 
 ```bash
 python -m benchmark.tau2.effects --counts benchmark/tau2/timeout_counts_topup.json --limit 0.05
 ```
 
-Both checks then cut average harm by at least 0.255 in the four smaller Qwen agents. At a limit of 0.05 and
-with no completion margin, the three tests support check then act for 0.8B and both checks for 2B, 4B and
-9B. For 27B, whose retry harmed twice in 119 decisions, still no plan is shown to differ.
+Both checks then cut average harm by at least 0.240 in the four smaller Qwen agents. At a limit of 0.05 and
+with no completion margin, the three tests support verify first for 2B, 4B and 9B and check then act for 4B.
+This family spends its error on 16 limits, so its harm limits are looser than the certificate's: for check
+then act they end at 0.052, 0.053 and 0.052 for 0.8B, 2B and 9B, just above 0.05. For 27B, whose retry harmed
+twice in 119 decisions, still no plan is shown to differ.
 
 This analysis was added after the paper's tests. It covers the training decisions and says nothing
 about new tasks. In this collection the plan was the first draw of a generator seeded with the episode

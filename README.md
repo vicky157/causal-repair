@@ -129,13 +129,15 @@ there until a trial certified them (last point below).
 - The same pipeline carried over to gpt-oss-120b, from another model family: its logs ruled out the retry and
   asking first, and its certified plan cut harm from 0.358 to 0 on unseen tasks.
 - More draws certify a lower limit. After a top-up of 2,294 randomized episodes, sized from the draw counts alone,
-  both checks are certified at a limit of 0.05 for all five Qwen agents: neither harmed in 435 new draws
+  check then act is certified at a limit of 0.05 for all five Qwen agents and verify first for four. Neither
+  harmed in 435 new draws. The bounds cover all decisions of both batches
   ([how many draws a limit needs](docs/certify.md#how-many-draws-a-limit-needs)).
 - A learned guard can earn a certificate of its own. A [first-disagreement trial](#when-to-replace-the-nearest-repair)
   with 592 fresh episodes per agent certified the learned timeout guards of three agents where most disagreements
   fall, at a permitted write after its timeout. Gated on that certificate, they cut harm on 120 unseen tasks from
   0.486 to 0.089 and raised safe completion from 0.394 to 0.747. The smaller groups stayed with the nearest repair
-  ([details](docs/trials.md#a-trial-with-llm-agents)).
+  ([details](docs/trials.md#a-trial-with-llm-agents)). Every episode of the trial is in the repository, and
+  `python -m benchmark.tau2.llm_trial` recomputes these numbers from them.
 
 A fixed check-then-act rule would have served every agent here; certification is what showed, before deployment,
 that it was safe and that asking the user first was not, for every agent except Qwen3.8-27B. Test a guard on held-out tasks before you deploy it. The

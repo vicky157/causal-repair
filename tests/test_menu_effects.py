@@ -122,3 +122,39 @@ def test_two_sided_clopper_pearson_also_covers_the_cohort_mean():
                     miss += w * (not lo - 1e-12 <= mean <= hi + 1e-12)
                     total += w
             assert miss / total <= level + 1e-12, (n, level, miss / total)
+
+
+def test_a_left_out_count_is_not_zero():
+    """An incomplete table used to read a left-out count as zero, which could support an option that the complete
+    table rejects: no recorded harm for the option, or no recorded completion for the baseline."""
+    menu = ["retry", "check"]
+    draws, harms, done = dict(retry=80, check=80), dict(retry=36, check=30), dict(retry=40, check=44)
+    assert menu_effects(menu, draws, harms, done).supported(0.10, min_completion_gain=-1) == []
+    with pytest.raises(ValueError, match="harms gives no count for the drawn options \\['check'\\]"):
+        menu_effects(menu, draws, dict(retry=36), done)
+    with pytest.raises(ValueError, match="completions gives no count for the drawn options \\['retry'\\]"):
+        menu_effects(menu, draws, harms, dict(check=44))
+    assert menu_effects(menu, dict(retry=80), dict(retry=36), dict(retry=40)).arms["check"].draws == 0
+
+
+def test_batches_compare_options_on_one_population():
+    menu = ["retry", "check"]
+    draws, harms, done = dict(retry=120, check=120), dict(retry=60, check=0), dict(retry=50, check=100)
+    one = menu_effects(menu, draws, harms, done)
+    even = menu_effects(menu, draws, harms, done, batches=[dict(retry=60, check=60)] * 2)
+    assert even.batches == 2 and even.arms == one.arms and even.effects == one.effects
+    skew = menu_effects(menu, draws, harms, done, batches=[dict(retry=90, check=60), dict(retry=30, check=60)])
+    r, c = skew.arms["retry"], skew.arms["check"]
+    # retry: batch shares of the decisions 150/240 and 90/240, of its draws 90/120 and 30/120
+    low, high = (150 / 240) / (90 / 120), (90 / 240) / (30 / 120)
+    was = one.arms["retry"].harm
+    assert r.harm.lower == pytest.approx(max(low * was.lower, 1 - high * (1 - was.lower)))
+    assert r.harm.upper == pytest.approx(min(high * was.upper, 1 - low * (1 - was.upper)))
+    assert c.harm.upper == pytest.approx(1.25 * one.arms["check"].harm.upper)
+    for arm, old in ((r, one.arms["retry"]), (c, one.arms["check"])):          # never narrower than the pooled one
+        for new, ref in ((arm.harm, old.harm), (arm.safe_completion, old.safe_completion)):
+            assert new.lower <= ref.lower + 1e-12 and new.upper >= ref.upper - 1e-12
+    assert skew.effects["check"].harm_reduction.lower < one.effects["check"].harm_reduction.lower
+    assert skew.effects["check"].harm_reduction.lower == pytest.approx(r.harm.lower - c.harm.upper)
+    with pytest.raises(ValueError, match="do not add up"):
+        menu_effects(menu, draws, harms, done, batches=[dict(retry=90, check=60)])

@@ -232,27 +232,64 @@ Under `bound="fixed_in_advance"`, an option with no harm in N draws has the uppe
 With four options and `beta = 0.05`, that is at most 0.15 from 32 draws, 0.10 from 49 and 0.05 from 99.
 
 If a collection falls short, top it up. Fix the number of new episodes from the draw counts alone, never from
-the outcomes, and run all of them. Then add the two batches' counts and certify again. The bound now covers the
-average of the two batches' harm rates, weighted by the option's draws in each. The top-up is a second look at
-the first batch: two looks hold together with probability at least `1 - beta`, where one holds with `1 - beta / 2`.
+the outcomes, and run all of them. Then certify the two batches together and say how the draws fell in each:
+
+<!-- no-run -->
+```python
+cert = decision_certificate(menu, draws, harms, limit=0.05, bound="fixed_in_advance",
+                            batches=[first_batch_draws, top_up_draws])    # draw counts per option, per batch
+```
+
+**Why the batches matter.** Given the draw counts, the [count lemma](trials.md#conditional-count-lemma) holds in
+each batch. An option's pooled count then bounds the two batches' harm rates weighted by that option's own draws
+in each. Options whose draws are spread differently over the batches would get bounds on different mixtures of
+the batches, and a difference between two options would compare two populations. With `batches`, every bound
+covers the option's average over **all decisions of all batches**. If a batch holds the share v of the decisions
+and the share w of the option's draws, the upper end is multiplied by the largest v / w and the lower end by the
+smallest. This holds however the batches differ in risk. The design-valid bound does not cover a topped-up
+collection, so choose `"fixed_in_advance"` or `"conditional"`.
+
+**Two looks.** Fix the top-up rule first: a function from the first batch's draw counts to the number of new
+episodes. Under that rule the first certificate and the topped-up one each hold for all options with
+probability at least `1 - beta / 2`, so both hold together with probability at least `1 - beta`. You may act on
+either. You may even decide from the first batch's outcomes whether to run the top-up at all, because the
+certificate you report is one of two that hold together. The number of new episodes must not depend on
+outcomes, and there is no third look.
+
+We wrote our rule (every option reaches 99 draws with probability 0.95) after the first batch's outcomes were
+known. It reads draw counts only, so the count of two looks holds under it. The count does not cover our choice
+of that rule: with other outcomes we might have written another one. We therefore report the result below as a
+second look, not as a planned analysis.
 
 The paper's timeout collections were sized for a limit of 0.15. After its tests (newer than arXiv v1), the five
 Qwen agents got 2,294 more episodes, sized so that every option would reach 99 draws. Neither check harmed in
-435 new draws, and both checks are now certified at a limit of 0.05 for all five agents. Bounds are rounded up.
+435 new draws. Over all decisions of both batches, check then act is now certified at a limit of 0.05 for all
+five agents and verify first for four. For the 27B agent verify first ends at 0.052. Bounds are rounded up.
 
 | Agent | Verify first | Bound | Check then act | Bound | Choice at 0.05 |
 |---|---:|---:|---:|---:|---|
-| Qwen3.5 0.8B | 0/115 | 0.044 | 0/113 | 0.044 | check then act |
-| Qwen3.5 2B | 0/128 | 0.039 | 0/116 | 0.043 | check then act |
-| Qwen3.5 4B | 0/132 | 0.038 | 0/124 | 0.041 | verify first |
-| Qwen3.5 9B | 0/132 | 0.038 | 0/120 | 0.042 | verify first |
-| Qwen3.8 27B | 0/111 | 0.045 | 0/130 | 0.039 | check then act |
+| Qwen3.5 0.8B | 0/115 | 0.044 | 0/113 | 0.046 | check then act |
+| Qwen3.5 2B | 0/128 | 0.041 | 0/116 | 0.047 | check then act |
+| Qwen3.5 4B | 0/132 | 0.040 | 0/124 | 0.044 | verify first |
+| Qwen3.5 9B | 0/132 | 0.039 | 0/120 | 0.046 | verify first |
+| Qwen3.8 27B | 0/111 | 0.052 | 0/130 | 0.043 | check then act |
+
+Without `batches`, the bounds on each option's own draws are 0.038 to 0.045 for all ten cells. That was our
+planned analysis, and an earlier version of this page reported it. Each of those bounds covers its own mixture
+of the two batches, so we now report the common population. No choice depends on the reading.
 
 Each agent's choice at 0.10 and 0.15 is as before. At 0.05 each agent keeps the choice it made at 0.15, except
 the 27B agent, which moves from the retry to check then act. The unseen-task tests ran the choices made at 0.15.
 `benchmark/tau2/timeout_counts_topup.json`
-holds these counts, and the [effects analysis](trials.md#exact-effects-with-one-episode-per-seed) compares the
-plans on them.
+holds these counts with each batch's draws, and the
+[effects analysis](trials.md#exact-effects-with-one-episode-per-seed) compares the plans on them.
+
+### Draws without a grade, and counts left out
+
+Pass `ungraded=` for draws whose episode could not be graded. Every upper bound counts them as harmed. The lower
+end of the fixed-in-advance interval counts them as unharmed, so missing grades can leave an option unresolved
+but never show that it exceeds the limit. Every drawn option needs a count in `harms`: a count that is left out
+raises an error and is never read as zero.
 
 ### Conditional bounds for heterogeneous tasks
 

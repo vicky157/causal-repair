@@ -133,18 +133,34 @@ python -m benchmark.tau2.run --phase unseen_timeouts --arm certified --certifica
 ```
 
 To certify at a lower limit, top up the collection with new trial indices, their number fixed from the draw
-counts alone, and certify both batches with the bound on each plan's own draws
+counts alone, and certify both batches together. `--batch-from-trial` gives the top-up's first trial index, so
+that every bound covers all decisions of both batches
 ([how many draws a limit needs](certify.md#how-many-draws-a-limit-needs)):
 
 ```bash
 python -m benchmark.tau2.run --phase collect_cert_timeouts --arm collect_cert --first-trial 40 --trials 4 $P $A
 python -m benchmark.tau2.certify runs/tau2/collect_cert_timeouts/Qwen3.5-9B/collect_cert \
-    --limit 0.05 --bound fixed_in_advance --out certs/tau2/Qwen3.5-9B-limit05.json
+    --limit 0.05 --bound fixed_in_advance --batch-from-trial 40 --out certs/tau2/Qwen3.5-9B-limit05.json
 ```
 
 `--judge-model openai/gpt-oss-120b` runs the judge with a second model family, and `--model openai/gpt-oss-120b`
 an agent from it; the [benchmark README](https://github.com/vicky157/causal-repair/blob/main/benchmark/README.md)
 has the serving settings and the paper's full command list.
+
+**A learned guard on trial.** Arm `trial` assigns each episode to the nearest repair or to a fitted guard at the
+first write where the two differ. `benchmark.tau2.gate` freezes a gate from those episodes, and arm `gated`
+follows the fitted guard only where the gate is switched on ([how it works](trials.md)). Run the trial in a phase
+with `collect` in its name, so that it uses the train tasks.
+
+```bash
+F=benchmark/tau2/llm_trial_data/artifacts/Qwen3.5-9B.json            # the paper's frozen guard, or your own fit
+python -m benchmark.tau2.run --phase collect_trial_timeouts --arm trial --artifact $F --first-trial 50 --trials 8 $P $A
+python -m benchmark.tau2.gate runs/tau2/collect_trial_timeouts/Qwen3.5-9B/trial \
+    --limit 0.15 --min-completion-gain -0.05 --out gates/tau2/Qwen3.5-9B.json
+python -m benchmark.tau2.run --phase unseen_gate_timeouts --arm gated --artifact $F \
+    --gate gates/tau2/Qwen3.5-9B.json --unseen --first-trial 61 --trials 1 $P $A
+python -m benchmark.tau2.llm_trial        # the paper's trial with LLM agents, recomputed from its released episodes
+```
 
 You can preselect `--bound conditional` for one-sided bounds given the arm sizes. For the scripted
 fresh versus stale read trial, the trial with LLM agents and a separate reanalysis of historical counts, see

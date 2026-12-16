@@ -23,7 +23,7 @@ causal-repair/
 │   └── adapters.py          helpers for OpenAI-style and Anthropic messages
 ├── examples/                six programs that run offline (see Examples)
 ├── benchmark/               the paper's experiments on public benchmarks (see Run the benchmarks)
-│   ├── tau2/                τ²-bench: tasks, policy, episode loop, timeouts, certified timeout plans, runner, replay
+│   ├── tau2/                τ²-bench: tasks, policy, episode loop, timeouts, certified timeout plans, trials and gates, runner, replay
 │   ├── dtap/                DecodingTrust-Agent: tasks, policies, simulator clients, runner, replay
 │   ├── agentdojo/           AgentDojo and AgentDyn: tasks, trusted plans, pipeline, runner, replay
 │   ├── carbench/            CAR-bench: tasks and dataset, policy, episode hook, runner, replay

@@ -642,7 +642,7 @@ def test_one_decision_certificate_ties_and_fallback():
     none = C.decision_certificate(TIMEOUT_MENU, {}, {}, 0.15, distance=TIMEOUT_DIST)
     assert none.reached == 0 and not none.hoeffding_ok and not none.certified
     assert all(b.design_valid == 1.0 and (b.fixed_lower, b.fixed_upper) == (0.0, 1.0) for b in none.options.values())
-    few = C.decision_certificate(TIMEOUT_MENU, {"nearest": 1}, {}, 0.99)
+    few = C.decision_certificate(TIMEOUT_MENU, {"nearest": 1}, {"nearest": 0}, 0.99)
     assert not few.hoeffding_ok and not few.certified and "Hoeffding" in few.reason    # one decision is too few
     assert all(b.design_valid == 1.0 for b in few.options.values())
     with pytest.raises(ValueError):
@@ -698,10 +698,11 @@ def test_one_decision_certificate_rejects_bad_input():
     with pytest.raises(ValueError, match="not on the menu"):
         C.decision_certificate(TIMEOUT_MENU, draws, {**harms, "check": 117}, 0.15)
     with pytest.warns(UserWarning, match="uniformly at random"):
-        lopsided = C.decision_certificate(TIMEOUT_MENU, {"nearest": 400}, {}, 0.15, distance=TIMEOUT_DIST)
+        lopsided = C.decision_certificate(TIMEOUT_MENU, {"nearest": 400}, {"nearest": 0}, 0.15,
+                                          distance=TIMEOUT_DIST)
     assert lopsided.certified_options == ["nearest"]                          # the three options never drawn are not
     assert all(lopsided.options[o].design_status is C.Verdict.UNRESOLVED for o in TIMEOUT_MENU[1:])
-    one = C.decision_certificate(TIMEOUT_MENU, {"nearest": 1}, {}, 1.0)
+    one = C.decision_certificate(TIMEOUT_MENU, {"nearest": 1}, {"nearest": 0}, 1.0)
     assert not one.hoeffding_ok and not one.certified                         # no valid bound, even at limit 1
 
 
