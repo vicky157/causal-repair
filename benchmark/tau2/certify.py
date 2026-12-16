@@ -20,7 +20,7 @@ ending in harm, :func:`causalrepair.certify.decision_certificate` gives three up
 
 Given the draw counts, the conditional and fixed-in-advance bounds both cover an option's average over all M
 decisions however the tasks differ in risk (the conditional count lemma, docs/trials.md; for the two-sided interval,
-Mattner and Tasto's Theorem 1.12). The file also records what each option changes against the nearest repair
+Mattner and Tasto's Theorem 1.3, 1.12 on arXiv). The file also records what each option changes against the nearest repair
 (``effects``: simultaneous intervals for harm and safe completion from :func:`causalrepair.menu_effects`, where an
 ungraded episode may be a harm or a completion); they describe the logs and do not enter the choice.
 

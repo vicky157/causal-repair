@@ -76,6 +76,16 @@ repeated most of the writes that had already gone through. A guard enforces the 
 follows it, and a [decision certificate](certify.md#one-decision-from-randomized-episodes) tells you, from
 randomized logs, which step is safe enough.
 
+## Is this a shield for reinforcement learning?
+
+In certified mode, partly. A [robust shield](https://arxiv.org/abs/2606.00270) learns intervals for an environment's
+transitions and lets an agent act only where a safety property holds with high confidence. The bounds and the risk
+budgets here work the same way, with the guard's choices as the actions. Three things differ. The agent is part of
+the environment, so the guard learns how it reacts from experiments on the guard's own choices, and a certificate
+holds for the agent that was logged. The guard returns one plan, the closest certified one, not a set of allowed
+actions. And [one decision](certify.md#one-decision-from-randomized-episodes) or a
+[learned guard](trials.md) can be certified without a model of the environment.
+
 ## Can text in a tool result or a web page trick the guard?
 
 The guard trusts only the user's messages, the tool results it recorded and its own records. `sync` reads only

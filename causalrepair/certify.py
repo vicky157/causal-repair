@@ -36,8 +36,8 @@ advance, the Clopper-Pearson interval at ``beta / m`` on ``harms[o]`` out of ``d
 Given the draw counts, the episodes that drew an option are a uniform subset of the M, and their harm count is
 again distributed as a sum of independent Bernoulli variables, now with mean ``draws[o]`` times the same average
 (the conditional count lemma, docs/trials.md). The two-sided Clopper-Pearson interval covers the mean of such a
-sum (Mattner and Tasto, 2015, Theorem 1.12), so this bound holds for the logged decisions too, however the tasks
-differ. The guard takes the closest option whose bound is within
+sum (Mattner and Tasto, 2015, Theorem 1.3; Theorem 1.12 in the arXiv version), so this bound holds for the logged
+decisions too, however the tasks differ. The guard takes the closest option whose bound is within
 the limit (ties by estimated completion, then menu order); with none, it falls back to the closest option on the
 menu and records the decision as uncertified (no guarantee).
 

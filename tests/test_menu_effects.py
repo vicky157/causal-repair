@@ -108,7 +108,7 @@ def test_exact_simultaneous_coverage_three_options():
 
 def test_two_sided_clopper_pearson_also_covers_the_cohort_mean():
     """The interval fixed in advance in the paper: two-sided Clopper-Pearson on an option's own draws. Given the
-    draw count it covers the option's average over the whole cohort (Mattner and Tasto, Theorem 1.12)."""
+    draw count it covers the option's average over the whole cohort (Mattner and Tasto, Theorem 1.3; 1.12 on arXiv)."""
     cohort = [1.0, 0.9497, 0.0, 0.3, 0.6, 0.05, 1.0]
     M, mean = len(cohort), sum(cohort) / len(cohort)
     from itertools import combinations

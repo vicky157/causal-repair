@@ -34,6 +34,13 @@ Each plan gets a **verdict**:
 The guard picks the **closest certified plan**: the certified plan with the smallest distance from what the agent
 asked for.
 
+**Why the closest?** It changes the agent's plan least, and it needs no success labels, only the harm audit. In the
+paper's Consequence Suite (newer than arXiv v1), the closest certified plan kept the agent's own operation in 75% of
+decisions, and in 75% the data proved that no smaller edit is within the limit. Ranking the certified plans by
+estimated completion completed 0.026 more, but kept the operation in 64% of decisions and changed more than the
+limit required in 21%. Taking the lowest-risk certified plan completed 0.160 less. All three keep the same
+guarantee, so if you log success and larger changes are acceptable, rank the certified plans by completion instead.
+
 ## A full example
 
 A payment timed out. The first attempt went through with chance 0.3. A retry with an idempotency key (a key that lets

@@ -176,7 +176,7 @@ calculation needs 99. Much of the difference comes from the one-sided error allo
 can be weaker than using the total number reached when an arm gets few draws. Prespecify the method.
 
 **The two-sided interval is valid too.** The ordinary two-sided Clopper-Pearson interval at confidence
-at least 1/2 covers the mean of a sum of unequal Bernoulli variables (Theorem 1.12 of the same paper).
+at least 1/2 covers the mean of a sum of unequal Bernoulli variables (Theorem 1.12 of the same arXiv paper, 1.3 in the journal version).
 With the lemma, the interval on an option's own draws therefore covers the option's average over all M
 reached decisions, given the draw counts. This is `bound="fixed_in_advance"`, the bound the paper fixed
 before its tests: it needs no assumption that tasks are drawn at random. Only the one-sided limit needs
