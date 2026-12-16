@@ -139,8 +139,11 @@ there until a trial certified them (last point below).
   ([details](docs/trials.md#a-trial-with-llm-agents)). Every episode of the trial is in the repository, and
   `python -m benchmark.tau2.llm_trial` recomputes these numbers from them.
 
-A fixed check-then-act rule would have served every agent here; certification is what showed, before deployment,
-that it was safe and that asking the user first was not, for every agent except Qwen3.8-27B. Test a guard on held-out tasks before you deploy it. The
+One certified check served every agent here. On the unseen tasks, check then act as a single rule for all five agents
+cut harm by 0.363 and raised safe completion by 0.305 against the blind retry, with fewer tool calls and no
+measurable cost in messages or time, as well as the certified plans did. Asking the user first as a single rule did
+not help (safe completion fell by 0.033). Certification is what showed, before deployment, that the first was safe
+and the second was not, for every agent except Qwen3.8-27B. Test a guard on held-out tasks before you deploy it. The
 paper gives every interval and its comparisons with LLM judges and Progent; `docs/figures/make_figures.py` rebuilds
 these figures.
 
