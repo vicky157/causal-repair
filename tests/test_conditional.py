@@ -8,7 +8,8 @@ import pytest
 
 from benchmark.tau2 import certify
 from benchmark.tau2.plans import DISTANCE, OPTIONS, load_certificate
-from causalrepair.certify import Verdict, conditional_upper, decision_certificate
+from causalrepair.certify import (Verdict, batch_weights, clopper_pearson, common_interval, conditional_upper,
+                                  decision_certificate)
 
 
 def test_exact_coverage_for_heterogeneous_episodes():
@@ -78,7 +79,7 @@ def test_conditional_selection_uses_own_draw_counts_and_menu_size():
 
 def test_small_m_and_no_draws():
     # The original method's Hoeffding check does not apply to the conditional method.
-    cert = decision_certificate(["a", "b"], {"b": 1}, {}, 0.98, bound="conditional")
+    cert = decision_certificate(["a", "b"], {"b": 1}, {"b": 0}, 0.98, bound="conditional")
     assert not cert.hoeffding_ok
     assert cert.certified and cert.selected == "b" and cert.upper("b") == pytest.approx(0.975)
     assert cert.statuses["a"] == Verdict.UNRESOLVED and cert.upper("a") == 1
@@ -105,3 +106,102 @@ def test_timeout_cli_freezes_conditional_choice(tmp_path, monkeypatch):
     assert t["options"]["check_plan"]["conditional_status"] == "certified"
     assert not t["choices"]["design_valid"]["certified"]
     assert not t["choices"]["fixed_in_advance"]["certified"]
+
+
+def test_a_left_out_harm_count_is_not_zero():
+    """A drawn option without a harm count used to pass as harm-free and could be certified."""
+    with pytest.raises(ValueError, match="no count for the drawn options \\['b'\\]"):
+        decision_certificate(["a", "b"], {"a": 50, "b": 50}, {"a": 20}, 0.1, bound="fixed_in_advance")
+    full = decision_certificate(["a", "b"], {"a": 50, "b": 50}, {"a": 20, "b": 20}, 0.1, bound="fixed_in_advance")
+    assert not full.certified                                     # what the complete table says
+    with pytest.warns(UserWarning, match="uniformly at random"):
+        never = decision_certificate(["a", "b"], {"a": 50}, {"a": 0}, 0.1, bound="fixed_in_advance")
+    assert never.certified_options == ["a"]                       # an option that was never drawn needs no count
+
+
+def test_ungraded_draws_never_show_that_an_option_exceeds_the_limit():
+    """Missing grades justify a cautious upper bound, not a claim of harm."""
+    menu, draws = ["a", "b"], {"a": 40, "b": 40}
+    cert = decision_certificate(menu, draws, {"a": 0, "b": 0}, 0.3, bound="fixed_in_advance", ungraded={"b": 40})
+    b = cert.options["b"]
+    assert (b.harms, b.ungraded, b.harm) == (0, 40, 1.0)
+    assert (b.fixed_lower, b.fixed_upper, b.conditional, b.design_valid) == (0.0, 1.0, 1.0, 1.0)
+    assert b.fixed_status is Verdict.UNRESOLVED and b.conditional_status is Verdict.UNRESOLVED
+    assert cert.selected == "a" and cert.certified
+    as_harm = decision_certificate(menu, draws, {"a": 0, "b": 40}, 0.3, bound="fixed_in_advance")
+    assert as_harm.options["b"].fixed_status is Verdict.EXCEEDS    # graded harms can show it; ungraded draws cannot
+    part = decision_certificate(menu, draws, {"a": 0, "b": 30}, 0.3, bound="fixed_in_advance", ungraded={"b": 10})
+    assert part.options["b"].fixed_status is Verdict.EXCEEDS       # 30 graded harms in 40 draws are enough
+    assert part.options["b"].fixed_upper == 1.0 and part.options["b"].fixed_lower == clopper_pearson(30, 40, 0.025)[0]
+    with pytest.raises(ValueError, match="harms \\+ ungraded <= draws"):
+        decision_certificate(menu, draws, {"a": 0, "b": 31}, 0.3, ungraded={"b": 10})
+    with pytest.raises(ValueError, match="not on the menu"):
+        decision_certificate(menu, draws, {"a": 0, "b": 0}, 0.3, ungraded={"c": 1})
+
+
+def test_batches_cover_one_common_population():
+    """A collection extended by a top-up: with the option's draws spread unevenly over the batches, the pooled
+    interval covers a draw-weighted average, not the average over all decisions. Enumerate the exact law of the
+    pooled count (two hypergeometric counts: every decision has a fixed outcome, the option's draws are a uniform
+    subset of each batch) and check that the widened interval covers the common average."""
+    def pmf(big, bad, n):                                          # harmful decisions among n drawn from a batch
+        return {k: math.comb(bad, k) * math.comb(big - bad, n - k) / math.comb(big, n)
+                for k in range(max(0, n - (big - bad)), min(bad, n) + 1)}
+
+    worst = 0.0
+    for level in (0.05, 0.2):
+        for m1, m2 in ((5, 7), (8, 4)):
+            for n1, n2 in product(range(1, m1 + 1), range(1, m2 + 1)):
+                menu = ["o", "rest"]
+                rows = [{"o": n1, "rest": m1 - n1}, {"o": n2, "rest": m2 - n2}]
+                low, high, unseen = batch_weights(menu, {o: rows[0][o] + rows[1][o] for o in menu}, rows)["o"]
+                assert unseen == 0 and low <= 1 <= high
+                for bad1, bad2 in product(range(m1 + 1), range(m2 + 1)):
+                    theta = (bad1 + bad2) / (m1 + m2)
+                    miss = 0.0
+                    for (k1, q1), (k2, q2) in product(pmf(m1, bad1, n1).items(), pmf(m2, bad2, n2).items()):
+                        lo, hi = common_interval(*clopper_pearson(k1 + k2, n1 + n2, level), low, high)
+                        miss += q1 * q2 * (not lo - 1e-12 <= theta <= hi + 1e-12)
+                    worst = max(worst, miss / level)
+                    assert miss <= level + 1e-12, (level, m1, m2, n1, n2, bad1, bad2)
+    assert worst > 0.25                                            # not vacuous: some case uses much of the level
+    # Without the widening the pooled interval can miss with certainty: every decision of the first batch harms,
+    # none of the second does, and the option drew 4 of its 40 episodes from the first batch.
+    rows = [{"o": 4, "rest": 36}, {"o": 36, "rest": 4}]
+    lo, hi = clopper_pearson(4, 40, 0.0125)
+    assert hi < 0.5                                                # the common average is 40 / 80
+    low, high, _ = batch_weights(["o", "rest"], {"o": 40, "rest": 40}, rows)["o"]
+    assert (low, high) == (pytest.approx(0.5 / 0.9), pytest.approx(5.0))
+    assert common_interval(lo, hi, low, high)[0] <= 0.5 <= common_interval(lo, hi, low, high)[1]
+
+
+def test_batches_in_a_decision_certificate():
+    menu = ["a", "b"]
+    draws, harms = {"a": 120, "b": 120}, {"a": 0, "b": 0}
+    even = [{"a": 60, "b": 60}, {"a": 60, "b": 60}]
+    skew = [{"a": 90, "b": 60}, {"a": 30, "b": 60}]
+    one = decision_certificate(menu, draws, harms, 0.05, bound="fixed_in_advance")
+    same = decision_certificate(menu, draws, harms, 0.05, bound="fixed_in_advance", batches=even)
+    assert same.batches == 2 and one.batches == 1
+    assert same.options["a"].fixed_upper == one.options["a"].fixed_upper       # equal shares: nothing to widen
+    wide = decision_certificate(menu, draws, harms, 0.05, bound="fixed_in_advance", batches=skew)
+    a, b = wide.options["a"], wide.options["b"]
+    # batch shares of all decisions: 150/240 and 90/240; of a's draws: 90/120 and 30/120
+    assert a.weights == (pytest.approx((150 / 240) / (90 / 120)), pytest.approx((90 / 240) / (30 / 120)))
+    assert a.fixed_upper == pytest.approx(1.5 * one.options["a"].fixed_upper)
+    assert a.conditional == pytest.approx(1.5 * one.options["a"].conditional)
+    assert b.weights == (pytest.approx(0.75), pytest.approx(1.25))
+    assert a.design_valid == 1.0 and a.design_status is Verdict.UNRESOLVED     # no design-valid bound for batches
+    with pytest.raises(ValueError, match="design-valid bound does not cover"):
+        decision_certificate(menu, draws, harms, 0.05, batches=skew)
+    with pytest.raises(ValueError, match="do not add up"):
+        decision_certificate(menu, draws, harms, 0.05, bound="conditional", batches=[{"a": 60, "b": 60}])
+    with pytest.raises(ValueError, match="not on the menu"):
+        batch_weights(menu, draws, [{"a": 120, "b": 120, "c": 1}])
+    # a batch that never drew the option: its share of the decisions is not bounded by the data
+    gap = [{"a": 120, "b": 60}, {"a": 0, "b": 60}]
+    low, high, unseen = batch_weights(menu, draws, gap)["a"]
+    assert unseen == pytest.approx(60 / 240) and (low, high) == (pytest.approx(0.75), pytest.approx(0.75))
+    assert decision_certificate(menu, draws, harms, 0.05, bound="conditional", batches=gap).options["a"].conditional > 0.25
+    assert batch_weights(menu, draws, None) == {"a": (1.0, 1.0, 0.0), "b": (1.0, 1.0, 0.0)}
+    assert common_interval(0.2, 0.6) == (0.2, 0.6)

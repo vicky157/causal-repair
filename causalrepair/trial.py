@@ -15,10 +15,10 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Mapping, Sequence
 
-from .certify import conditional_upper, whole
+from .certify import batch_weights, common_interval, conditional_upper, whole
 
 
 @dataclass(frozen=True)
@@ -85,6 +85,7 @@ class MenuEffects:
     reached: int                       # M: episodes that reached the decision
     beta: float
     alpha: float                       # the error of each one-sided limit: beta / (4 m)
+    batches: int = 1                   # batches the collection was made in (intervals then cover all their decisions)
 
     def supported(self, limit: float, min_reduction: float = 0., min_completion_gain: float = 0.) -> list[str]:
         """Options that pass the gate's three tests against the baseline: harm at most ``limit``, harm reduction
@@ -97,7 +98,8 @@ class MenuEffects:
 
 def menu_effects(menu: Sequence[str], draws: Mapping[str, int], harms: Mapping[str, int],
                  completions: Mapping[str, int], *, baseline: str | None = None, beta: float = 0.05,
-                 ungraded: Mapping[str, int] | None = None) -> MenuEffects:
+                 ungraded: Mapping[str, int] | None = None,
+                 batches: Sequence[Mapping[str, int]] | None = None) -> MenuEffects:
     """Compare the options of a one-decision menu with a baseline option, from the counts of a randomized
     collection (each episode that reached the decision drew one option uniformly and kept it to the end).
 
@@ -108,6 +110,11 @@ def menu_effects(menu: Sequence[str], draws: Mapping[str, int], harms: Mapping[s
     baseline     the option the others are compared with (default: the first on the menu)
     ungraded     draws with no grade, counted in ``draws`` but in neither ``harms`` nor ``completions``; each
                  interval then encloses every way of filling in the missing grades
+    batches      for a collection extended in batches (a top-up): each batch's draw counts per option, adding up
+                 to ``draws``. A later batch's size may depend on earlier draw counts, never on outcomes
+
+    Every drawn option needs a count in ``harms`` and in ``completions`` (say 0 for none): a count that is left
+    out raises ``ValueError`` and is never read as zero.
 
     Given how many episodes drew each option, each option's episodes are a uniform subset of the M that reached
     the decision, so each count follows the conditional count lemma (docs/trials.md) and each interval covers the
@@ -115,6 +122,11 @@ def menu_effects(menu: Sequence[str], draws: Mapping[str, int], harms: Mapping[s
     tails), each at ``beta / (4 m)``; all hold at once with probability at least ``1 - beta``, so every effect and
     every choice made from them is covered too. Fix the menu, the baseline and this analysis before looking at
     the outcomes, and do not stop the collection on its results.
+
+    With ``batches`` the lemma holds in each batch, and an option's pooled counts cover the batches' rates weighted
+    by that option's own draws. Options whose draws are spread differently over the batches would then be compared
+    on different populations. Each interval is therefore widened to cover the option's average over all decisions of
+    all batches (:func:`causalrepair.certify.common_interval`), so effects compare the options on one population.
     """
     menu = list(menu)
     if not menu or len(set(menu)) != len(menu):
@@ -130,14 +142,24 @@ def menu_effects(menu: Sequence[str], draws: Mapping[str, int], harms: Mapping[s
         if unknown:
             raise ValueError(f"{name} names options that are not on the menu {menu}: {unknown}")
     alpha = beta / (4 * len(menu))
+    for name in ("harms", "completions"):
+        left_out = [o for o in menu if whole(draws.get(o, 0), f"draws[{o!r}]") and o not in tables[name]]
+        if left_out:
+            raise ValueError(f"{name} gives no count for the drawn options {left_out}: a left-out count is not "
+                             "zero (say 0 where there was none)")
+    spread = batch_weights(menu, draws, batches)
     arms = {}
     for o in menu:
         n, h, f, d = (whole(tables[name].get(o, 0), f"{name}[{o!r}]") for name in tables)
         if min(n, h, f, d) < 0 or h + f + d > n:
             raise ValueError(f"need harms + completions + ungraded <= draws for {o!r} (a safe completion has no harm)")
-        arms[o] = _band(n, h, f, d, alpha)
+        arm = _band(n, h, f, d, alpha)
+        arms[o] = replace(arm, harm=Interval(*common_interval(arm.harm.lower, arm.harm.upper, *spread[o])),
+                          safe_completion=Interval(*common_interval(arm.safe_completion.lower,
+                                                                    arm.safe_completion.upper, *spread[o])))
     effects = {o: _effects(arms[baseline], arms[o]) for o in menu if o != baseline}
-    return MenuEffects(baseline, arms, effects, sum(a.draws for a in arms.values()), beta, alpha)
+    return MenuEffects(baseline, arms, effects, sum(a.draws for a in arms.values()), beta, alpha,
+                       sum(1 for b in batches if sum(b.values())) if batches is not None else 1)
 
 
 def _design_id(guard) -> str:

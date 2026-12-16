@@ -236,7 +236,8 @@ include `harm_reduction`, `completion_gain`, `prevented` and `induced`, each wit
 Only enabled groups have an absolute risk limit. See [trial assumptions and examples](trials.md).
 
 ```text
-menu_effects(menu, draws, harms, completions, *, baseline=None, beta=0.05, ungraded=None) -> MenuEffects
+menu_effects(menu, draws, harms, completions, *, baseline=None, beta=0.05, ungraded=None,
+             batches=None) -> MenuEffects
 ```
 
 The same intervals for the options of a one-decision menu, from counts: `draws`, `harms` and safe
@@ -305,7 +306,7 @@ Keep a risk budget while the agent replans. Methods: `min_budget(t, state)`, `ad
 
 ```text
 decision_certificate(menu, draws, harms, limit, beta=0.05, *, distance=None, completion=None, fallback=None,
-                     bound="design_valid") -> DecisionCertificate
+                     bound="design_valid", ungraded=None, batches=None) -> DecisionCertificate
 ```
 
 Certify one recurring decision from randomized episodes: `draws[o]` episodes reached the decision and drew option
@@ -314,17 +315,26 @@ Certify one recurring decision from randomized episodes: `draws[o]` episodes rea
 used when none is certified (default: the closest). `bound` is `"design_valid"` (m · U(X_o; M) from all M episodes;
 holds for the logged decisions whatever the tasks), `"conditional"` (one-sided given draw counts) or
 `"fixed_in_advance"` (Clopper-Pearson at `beta / m` on each
-option's own draws). An option missing from `draws` or `harms` counts 0; a key that is not on the menu raises
-`ValueError`. An option that was never drawn is never certified. A failed Hoeffding check disables only `design_valid`.
+option's own draws). An option missing from `draws` counts 0 and is never certified. Every drawn option needs a
+count in `harms`: a count that is left out, or a key that is not on the menu, raises `ValueError`. `ungraded[o]`
+counts draws with no grade: every upper bound takes them as harmed and the lower end of the fixed-in-advance
+interval as unharmed, so missing grades never show that an option exceeds the limit. `batches` gives each batch's
+draw counts for a collection extended by a top-up: every bound then covers the option's average over all decisions
+of all batches, and `bound` must be `"fixed_in_advance"` or `"conditional"`
+([why](certify.md#how-many-draws-a-limit-needs)). A failed Hoeffding check disables only `design_valid`.
 Draw counts that are unlikely under uniform randomization raise a warning.
 
 `DecisionCertificate` has `selected`, `certified` (`False`: the fallback, with no guarantee), `bound`, `options`
 (each an `OptionBound` with `draws`, `harms`, `harm`, `distance`, `completion`, `design_valid`, `fixed_lower`,
-`fixed_upper`, `conditional`, `design_status`, `conditional_status` and `fixed_status`), `reached` (M), `limit`, `beta`, `level` (`beta / m`),
-`hoeffding_ok`, `hoeffding_min_cdf`, `reason`, `order`, `statuses`, `certified_options` and `upper(name)`.
+`fixed_upper`, `conditional`, `design_status`, `conditional_status`, `fixed_status`, `ungraded` and `weights`), `reached` (M), `limit`, `beta`, `level` (`beta / m`),
+`hoeffding_ok`, `hoeffding_min_cdf`, `reason`, `order`, `batches`, `statuses`, `certified_options` and `upper(name)`.
+`harm` counts an ungraded draw as harmed.
 
 - `conditional_upper(k, n, alpha)` gives the one-sided upper bound for an arm with k events in n draws.
   Use a per-tail error budget. See the [conditional count lemma](trials.md#conditional-count-lemma).
 - `clopper_pearson(k, n, level) -> (lower, upper)`: the two-sided interval at error level `level`.
+- `batch_weights(menu, draws, batches)` and `common_interval(lower, upper, low, high, unseen)`: for a collection
+  made in batches, how far each option's draws lie from the batches' shares of the decisions, and the interval
+  widened to cover the option's average over all decisions.
 - `hoeffding_condition(reached, options, beta) -> (ok, smallest tail)`: whether the design-valid bound holds for
   this number of decisions. See [One decision](certify.md#one-decision-from-randomized-episodes).

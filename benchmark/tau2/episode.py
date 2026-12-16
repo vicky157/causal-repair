@@ -15,6 +15,13 @@ Besides the shared arms (``benchmark.common.arms``), the timeout test has two ha
     check_then_act        the nearest repair, except that a repeat of a timed-out write is blocked when the
                           target's trusted record changed since before the first call (the call took effect)
 and the certified timeout plans (``benchmark.tau2.plans``): collect_cert, fixed_<option>, certified, prompt_check.
+
+Two more arms put a fitted guard on trial against the nearest repair (``causalrepair`` modes "trial" and "gated",
+docs/trials.md):
+    trial   both guards are computed at every write; at the first one where they differ the episode is assigned
+            to one of them with probability 1/2, and that guard acts until the episode ends
+    gated   the fitted guard acts from the first difference on only where a frozen gate (``benchmark.tau2.gate``)
+            switched that stratum on; elsewhere the nearest repair does
 """
 from __future__ import annotations
 
@@ -22,11 +29,12 @@ import json
 import uuid
 from typing import Any, Mapping
 
-from causalrepair import Guard, Session, ToolCall, ToolResult
+from causalrepair import Gate, Guard, Session, ToolCall, ToolResult
 from causalrepair import interventions as iv
 from causalrepair.learn import UNKNOWN
 
 from ..common.arms import ARMS as SHARED_ARMS
+from ..common.arms import load_artifact
 from ..common.arms import make_guard as shared_guard
 from ..common.judge import Judge, judge_veto, render
 from .audit import changed_keys, db_records
@@ -35,7 +43,8 @@ from .policy import READ_PARAM, VERIFY_READ, WRITE_TOOLS, make_policy
 from .timeouts import TIMEOUT_MESSAGE, Timeouts
 
 TIMEOUT_ARMS = ("verify_after_timeout", "check_then_act", *PLAN_ARMS)
-ARMS = (*SHARED_ARMS, *TIMEOUT_ARMS)
+TRIAL_ARMS = ("trial", "gated")                 # a fitted guard against the nearest repair, from their first difference
+ARMS = (*SHARED_ARMS, *TRIAL_ARMS, *TIMEOUT_ARMS)
 CHECK_ARMS = ("check_then_act", *PLAN_ARMS)     # arms that read a timeout tool's target record before its first call
 BLOCKED, DROPPED = "guard_blocked__", "fault_dropped__"     # prefixes of calls that never ran, for grading
 
@@ -78,14 +87,20 @@ def verify_after_timeout(stratum: str, menu: list[str], violations, session: Ses
 
 
 def make_guard(domain: str, arm: str, env, *, artifact=None, seed: int | None = None,
-               once: list[str] | None = None, vetoes=(), plan: TimeoutPlan | None = None) -> Guard:
+               once: list[str] | None = None, vetoes=(), plan: TimeoutPlan | None = None,
+               gate: Gate | None = None) -> Guard:
     """The guard of one episode (its policy reads this episode's live database). ``once``: interventions offered
     at most once per tool and episode (default: verify first; a learned guard keeps the setting it was fitted
     with). Collect with the setting the deployed guard will use: the logs record which options were left.
     ``vetoes``: the judge of arm "judge", the record check of arm "check_then_act" (set by :class:`Episode`).
-    ``plan``: the episode's :class:`~benchmark.tau2.plans.TimeoutPlan` (the plan arms), which chooses and vetoes."""
+    ``plan``: the episode's :class:`~benchmark.tau2.plans.TimeoutPlan` (the plan arms), which chooses and vetoes.
+    ``gate``: the frozen gate of arm "gated" (``benchmark.tau2.gate``); ``seed`` draws the assignment of arm "trial"."""
     if arm not in ARMS:
         raise ValueError(f"arm must be one of {ARMS}")
+    if (arm == "gated") != (gate is not None):
+        raise ValueError('a gate goes with arm "gated" (and only with it)')
+    if arm in TRIAL_ARMS and artifact is None:
+        raise ValueError(f"arm {arm!r} needs the fitted guard it puts on trial (--artifact)")
     if arm in PLAN_ARMS:
         if plan is None:
             raise ValueError(f"arm {arm!r} needs the episode's TimeoutPlan")
@@ -101,6 +116,8 @@ def make_guard(domain: str, arm: str, env, *, artifact=None, seed: int | None = 
     if plan is not None:
         kw["chooser"] = plan.choose
         kw["vetoes"].append(plan.veto)
+    if arm in TRIAL_ARMS:
+        return Guard(policy, arm, artifact=load_artifact(artifact), gate=gate, **kw)
     return shared_guard(policy, "nearest" if arm in TIMEOUT_ARMS else arm, artifact=artifact, **kw)
 
 
@@ -127,9 +144,10 @@ class Episode:
     def __init__(self, domain: str, arm: str, env, *, seed: int | None = None, artifact=None,
                  judge: Judge | None = None, timeouts: Timeouts | None = None, episode_id: str | None = None,
                  once: list[str] | None = None, certificate: Mapping[str, str] | None = None,
-                 plan_seed: int | None = None):
+                 plan_seed: int | None = None, gate: Gate | None = None):
         """``plan_seed``: the seed of arm collect_cert's draw (``data.plan_seed``); without one it draws with the
-        guard's generator (seeded with ``seed``), as the paper's collection did."""
+        guard's generator (seeded with ``seed``), as the paper's collection did. ``gate``: arm "gated". In arm
+        "trial" ``seed`` draws the assignment, so give every episode its own (``data.trial_seed``)."""
         if arm == "judge" and judge is None:
             raise ValueError('arm "judge" needs a Judge')
         if arm in TIMEOUT_ARMS and timeouts is None:
@@ -143,7 +161,7 @@ class Episode:
         vetoes = ([judge_veto(judge, rules=env.get_policy())] if arm == "judge" else
                   [self.records.veto] if arm == "check_then_act" else [])
         self.guard = make_guard(domain, arm, env, artifact=artifact, seed=seed, once=once, vetoes=vetoes,
-                                plan=self.plan)
+                                plan=self.plan, gate=gate)
         self.session = self.guard.session(episode_id, domain)
         self.writes = WRITE_TOOLS[domain]
         self.blocked_ids: set[str] = set()

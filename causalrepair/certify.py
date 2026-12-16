@@ -429,13 +429,70 @@ def hoeffding_condition(reached: int, options: int, beta: float) -> tuple[bool, 
     return worst > beta / options / 2, worst
 
 
+def batch_weights(menu: Sequence[str], draws: Mapping[str, int],
+                  batches: Sequence[Mapping[str, int]] | None) -> dict[str, tuple[float, float, float]]:
+    """How far each option's draws lie from the common population of a collection made in batches.
+
+    ``batches`` gives each batch's draw counts per option (a later batch's size may depend on earlier draw counts,
+    never on outcomes). Batch b holds the share v_b = M_b / M of all reached decisions and the share
+    w_b = n_ob / N_o of option o's draws. An interval from the option's pooled counts covers the w-weighted average
+    of the batches' rates, which differs between options when their shares differ. Per option this returns
+    ``(low, high, unseen)``: the smallest and largest v_b / w_b over the batches that drew the option, and the
+    share of decisions in batches that never drew it. :func:`common_interval` uses them to move an interval to the
+    average over all M decisions. With fewer than two batches every option gets ``(1, 1, 0)``.
+    """
+    menu = list(menu)
+    same = {o: (1.0, 1.0, 0.0) for o in menu}
+    if batches is None:
+        return same
+    rows = []
+    for i, batch in enumerate(batches):
+        unknown = sorted(map(str, set(batch) - set(menu)))
+        if unknown:
+            raise ValueError(f"batch {i} names options that are not on the menu {menu}: {unknown}")
+        row = {o: whole(batch.get(o, 0), f"batches[{i}][{o!r}]") for o in menu}
+        if min(row.values()) < 0:
+            raise ValueError("batch draw counts cannot be negative")
+        rows.append(row)
+    total = {o: sum(r[o] for r in rows) for o in menu}
+    mine = {o: whole(draws.get(o, 0), f"draws[{o!r}]") for o in menu}
+    if total != mine:
+        raise ValueError(f"the batches' draw counts {total} do not add up to draws {mine}")
+    rows = [r for r in rows if sum(r.values())]
+    reached = sum(total.values())
+    if len(rows) < 2:
+        return same
+    out = {}
+    for o in menu:
+        if not total[o]:
+            out[o] = (1.0, 1.0, 0.0)
+            continue
+        ratios = [(sum(r.values()) / reached) / (r[o] / total[o]) for r in rows if r[o]]
+        out[o] = (min(ratios), max(ratios), sum(sum(r.values()) for r in rows if not r[o]) / reached)
+    return out
+
+
+def common_interval(lower: float, upper: float, low: float = 1.0, high: float = 1.0,
+                    unseen: float = 0.0) -> tuple[float, float]:
+    """Move an interval for an option's draw-weighted average to its average over all decisions of all batches.
+
+    Let the interval cover mu = sum_b w_b p_b and let theta = sum_b v_b p_b, with ``low <= v_b / w_b <= high`` on
+    the batches that drew the option and ``unseen`` the v-share of the others. Then
+    ``low * mu <= theta <= high * mu + unseen``, and the same for the complements 1 - p_b, so on the interval's
+    coverage event theta lies in the returned interval. Nothing is assumed about how the batches differ.
+    """
+    lo = max(0.0, low * lower, 1.0 - high * (1.0 - lower) - unseen)
+    hi = min(1.0, high * upper + unseen, 1.0 - low * (1.0 - upper))
+    return lo, hi
+
+
 @dataclass(frozen=True)
 class OptionBound:
     """The evidence and bounds for one option of a decision certificate."""
     name: str
     distance: float
     draws: int                     # episodes whose decision drew this option (N_o)
-    harms: int                     # of them, how many ended in harm (X_o)
+    harms: int                     # of them, how many were graded as harmed (X_o)
     completion: float | None       # estimated completion among them (breaks ties between certified options)
     design_valid: float            # m * U(X_o; M), at most 1 (1 when the Hoeffding condition fails)
     fixed_lower: float             # Clopper-Pearson interval at beta / m on X_o out of N_o (the bound fixed in advance)
@@ -444,11 +501,13 @@ class OptionBound:
     fixed_status: Verdict          # certified, exceeds (fixed_lower > limit) or unresolved
     conditional: float = 1.0       # one-sided upper bound given the option counts
     conditional_status: Verdict = Verdict.UNRESOLVED
+    ungraded: int = 0              # draws with no grade: harmed for every upper bound, unharmed for the lower one
+    weights: tuple[float, float] = (1.0, 1.0)   # batches: smallest and largest (share of decisions / share of draws)
 
     @property
     def harm(self) -> float | None:
-        """The observed harm rate among the episodes that drew this option."""
-        return self.harms / self.draws if self.draws else None
+        """The harm rate among the episodes that drew this option, with an ungraded draw counted as harmed."""
+        return (self.harms + self.ungraded) / self.draws if self.draws else None
 
 
 @dataclass
@@ -466,6 +525,7 @@ class DecisionCertificate:
     hoeffding_min_cdf: float
     reason: str
     order: list[str] = field(default_factory=list)
+    batches: int = 1               # batches the collection was made in (bounds then cover all their decisions)
 
     @property
     def statuses(self) -> dict[str, Verdict]:
@@ -488,20 +548,30 @@ class DecisionCertificate:
 def decision_certificate(menu: Sequence[str], draws: Mapping[str, int], harms: Mapping[str, int], limit: float,
                          beta: float = 0.05, *, distance: Mapping[str, float] | None = None,
                          completion: Mapping[str, float | None] | None = None, fallback: str | None = None,
-                         bound: str = "design_valid") -> DecisionCertificate:
+                         bound: str = "design_valid", ungraded: Mapping[str, int] | None = None,
+                         batches: Sequence[Mapping[str, int]] | None = None) -> DecisionCertificate:
     """Certify one decision from a randomized collection (see the module docstring).
 
     menu        the options, in menu order (the last tie-break)
     draws       episodes that reached the decision and drew each option; M is their sum (a missing option counts 0)
-    harms       how many of them ended in harm (a missing option counts 0)
+    harms       how many of them were graded as harmed; every drawn option needs a count (say 0 for none)
     distance    each option's distance from the agent's proposal (default 0 for all)
     completion  estimated completion of each option (for example the mean safe completion among its draws)
     fallback    the option used when none is certified (default: the closest option, first in menu order)
     bound       which bound decides: "design_valid" (default), "conditional" or "fixed_in_advance"
+    ungraded    draws with no grade, counted in ``draws`` but not in ``harms``. Every upper bound counts them as
+                harmed. The lower end of the fixed-in-advance interval counts them as unharmed, so missing grades
+                can leave an option unresolved but never show that it exceeds the limit
+    batches     for a collection extended in batches (a top-up): each batch's draw counts per option, adding up to
+                ``draws``. A later batch's size may depend on earlier draw counts, never on outcomes. Each option's
+                bounds then cover its average over all decisions of all batches (:func:`batch_weights`,
+                :func:`common_interval`), a population common to the options. The design-valid bound does not
+                cover such a collection: choose "fixed_in_advance" or "conditional"
 
     Keys that are not on the menu raise ``ValueError``, so a misspelled option cannot pass as one with no harm, and
-    so do counts that are not whole numbers (rates passed for counts). An option that was never drawn is never
-    certified. A failed Hoeffding check disables only "design_valid". A
+    so do counts that are not whole numbers (rates passed for counts) and a drawn option without a harm count (a
+    left-out count cannot pass as zero). An option that was never drawn is never certified. A failed Hoeffding check
+    disables only "design_valid". A
     warning is raised when the draw counts are unlikely under uniform randomization, which the bound assumes.
     """
     menu = list(menu)
@@ -515,14 +585,25 @@ def decision_certificate(menu: Sequence[str], draws: Mapping[str, int], harms: M
         raise ValueError("beta must lie in (0, 1)")
     dist = {o: float((distance or {}).get(o, 0.0)) for o in menu}
     comp = dict(completion or {})
-    for name, counts in (("draws", draws), ("harms", harms)):
+    for name, counts in (("draws", draws), ("harms", harms), ("ungraded", ungraded or {})):
         unknown = sorted(map(str, set(counts) - set(menu)))
         if unknown:
             raise ValueError(f"{name} names options that are not on the menu {menu}: {unknown}")
     n = {o: whole(draws.get(o, 0), f"draws[{o!r}]") for o in menu}
+    left_out = [o for o in menu if n[o] and o not in harms]
+    if left_out:
+        raise ValueError(f"harms gives no count for the drawn options {left_out}: a left-out count is not zero "
+                         "(say 0 for an option that never harmed)")
     x = {o: whole(harms.get(o, 0), f"harms[{o!r}]") for o in menu}
-    if any(n[o] < 0 or not 0 <= x[o] <= n[o] for o in menu):
-        raise ValueError("need 0 <= harms <= draws for every option")
+    d = {o: whole((ungraded or {}).get(o, 0), f"ungraded[{o!r}]") for o in menu}
+    if any(min(n[o], x[o], d[o]) < 0 or x[o] + d[o] > n[o] for o in menu):
+        raise ValueError("need 0 <= harms and harms + ungraded <= draws for every option")
+    spread = batch_weights(menu, n, batches)
+    pooled = any(w != (1.0, 1.0, 0.0) for w in spread.values()) or (
+        batches is not None and sum(1 for b in batches if sum(b.values())) > 1)
+    if pooled and bound == "design_valid":
+        raise ValueError("the design-valid bound does not cover a collection extended in batches: "
+                         "use bound='fixed_in_advance' or bound='conditional'")
     if fallback is None:
         fallback = min(menu, key=lambda o: (dist[o], menu.index(o)))
     elif fallback not in menu:
@@ -538,15 +619,20 @@ def decision_certificate(menu: Sequence[str], draws: Mapping[str, int], harms: M
     ok, worst = hoeffding_condition(reached, m, beta)
     options = {}
     for o in menu:
-        lo, hi = clopper_pearson(x[o], n[o], level)
-        dv = min(1.0, m * clopper_pearson(x[o], reached, level)[1]) if ok else 1.0
+        # An ungraded draw may be a harm or not: the upper ends take it as harmed, the lower end as unharmed.
+        lo, hi = clopper_pearson(x[o], n[o], level)[0], clopper_pearson(x[o] + d[o], n[o], level)[1]
+        lo, hi = common_interval(lo, hi, *spread[o])
+        dv = min(1.0, m * clopper_pearson(x[o] + d[o], reached, level)[1]) if ok and not pooled else 1.0
         fixed = (Verdict.CERTIFIED if n[o] and hi <= limit else Verdict.EXCEEDS if n[o] and lo > limit
                  else Verdict.UNRESOLVED)
-        cu = conditional_upper(x[o], n[o], level)
+        cu = common_interval(0.0, conditional_upper(x[o] + d[o], n[o], level), *spread[o])[1]
         options[o] = OptionBound(o, dist[o], n[o], x[o], comp.get(o), dv, lo, hi,
-                                 Verdict.CERTIFIED if ok and n[o] and dv <= limit else Verdict.UNRESOLVED, fixed,
-                                 cu, Verdict.CERTIFIED if n[o] and cu <= limit else Verdict.UNRESOLVED)
-    cert = DecisionCertificate(fallback, False, bound, options, reached, limit, beta, level, ok, worst, "", menu)
+                                 Verdict.CERTIFIED if ok and not pooled and n[o] and dv <= limit
+                                 else Verdict.UNRESOLVED, fixed,
+                                 cu, Verdict.CERTIFIED if n[o] and cu <= limit else Verdict.UNRESOLVED,
+                                 d[o], spread[o][:2])
+    cert = DecisionCertificate(fallback, False, bound, options, reached, limit, beta, level, ok, worst, "", menu,
+                               sum(1 for b in batches if sum(b.values())) if batches is not None else 1)
     passed = cert.certified_options
     if not passed:
         why = "" if bound != "design_valid" or ok else " (the Hoeffding condition fails for this M)"

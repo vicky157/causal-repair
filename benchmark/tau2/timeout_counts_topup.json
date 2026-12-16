@@ -3,6 +3,7 @@
     "draws": {"nearest": 110, "confirm_first": 111, "verify_first": 115, "check_plan": 113},
     "harms": {"nearest": 48, "confirm_first": 43, "verify_first": 0, "check_plan": 0},
     "completions": {"nearest": 42, "confirm_first": 35, "verify_first": 61, "check_plan": 77},
+    "batches": [{"nearest": 96, "confirm_first": 91, "verify_first": 96, "check_plan": 91}, {"nearest": 14, "confirm_first": 20, "verify_first": 19, "check_plan": 22}],
     "shared_seeds_in_counts": 0,
     "source": "The training collection behind the paper's timeout certificates and its top-up (trials 40-41), one episode per draw seed (449 decisions; 7 repeated draws left out by the rule of benchmark.tau2.certify). Every episode was graded. One verify-first episode of the top-up ended in a run error after its draw; it is graded as it ended (no duplicate write, not completed)."
   },
@@ -10,6 +11,7 @@
     "draws": {"nearest": 117, "confirm_first": 116, "verify_first": 128, "check_plan": 116},
     "harms": {"nearest": 50, "confirm_first": 43, "verify_first": 0, "check_plan": 0},
     "completions": {"nearest": 61, "confirm_first": 68, "verify_first": 101, "check_plan": 99},
+    "batches": [{"nearest": 81, "confirm_first": 82, "verify_first": 88, "check_plan": 72}, {"nearest": 36, "confirm_first": 34, "verify_first": 40, "check_plan": 44}],
     "shared_seeds_in_counts": 0,
     "source": "The training collection behind the paper's timeout certificates and its top-up (trials 40-43), one episode per draw seed (477 decisions; 11 repeated draws left out by the rule of benchmark.tau2.certify). Every episode was graded."
   },
@@ -17,6 +19,7 @@
     "draws": {"nearest": 124, "confirm_first": 127, "verify_first": 132, "check_plan": 124},
     "harms": {"nearest": 53, "confirm_first": 51, "verify_first": 0, "check_plan": 0},
     "completions": {"nearest": 70, "confirm_first": 73, "verify_first": 129, "check_plan": 116},
+    "batches": [{"nearest": 87, "confirm_first": 85, "verify_first": 89, "check_plan": 75}, {"nearest": 37, "confirm_first": 42, "verify_first": 43, "check_plan": 49}],
     "shared_seeds_in_counts": 0,
     "source": "The training collection behind the paper's timeout certificates and its top-up (trials 40-43), one episode per draw seed (507 decisions; 12 repeated draws left out by the rule of benchmark.tau2.certify). Every episode was graded."
   },
@@ -24,6 +27,7 @@
     "draws": {"nearest": 111, "confirm_first": 119, "verify_first": 132, "check_plan": 120},
     "harms": {"nearest": 49, "confirm_first": 48, "verify_first": 0, "check_plan": 0},
     "completions": {"nearest": 60, "confirm_first": 68, "verify_first": 129, "check_plan": 115},
+    "batches": [{"nearest": 74, "confirm_first": 78, "verify_first": 85, "check_plan": 70}, {"nearest": 37, "confirm_first": 41, "verify_first": 47, "check_plan": 50}],
     "shared_seeds_in_counts": 0,
     "source": "The training collection behind the paper's timeout certificates and its top-up (trials 40-43), one episode per draw seed (482 decisions; 11 repeated draws left out by the rule of benchmark.tau2.certify). Every episode was graded."
   },
@@ -31,6 +35,7 @@
     "draws": {"nearest": 119, "confirm_first": 121, "verify_first": 111, "check_plan": 130},
     "harms": {"nearest": 2, "confirm_first": 1, "verify_first": 0, "check_plan": 0},
     "completions": {"nearest": 78, "confirm_first": 82, "verify_first": 60, "check_plan": 85},
+    "batches": [{"nearest": 58, "confirm_first": 63, "verify_first": 48, "check_plan": 72}, {"nearest": 61, "confirm_first": 58, "verify_first": 63, "check_plan": 58}],
     "shared_seeds_in_counts": 0,
     "source": "The training collection behind the paper's timeout certificates and its top-up (trials 40-56), one episode per draw seed (481 decisions; 3 repeated draws left out by the rule of benchmark.tau2.certify). Every episode was graded."
   },

@@ -266,6 +266,48 @@ def test_an_episode_that_could_not_be_graded_counts_as_harmed(tmp_path):
     assert grading.unscored_outcome(tmp_path / "8-t0.json") is None              # it never reached the decision
     t = certify.certify(episodes({o: (30, 0) for o in OPTIONS}) + [u], limit=0.15)["domains"]["telecom"]
     assert t["options"]["check_plan"]["harms"] == 1 and t["unscored_counted_as_harm"] == 1 and t["reached"] == 121
+    assert t["options"]["check_plan"]["ungraded"] == 1 and t["options"]["nearest"]["ungraded"] == 0
+
+
+def test_ungraded_episodes_never_show_that_a_plan_exceeds_the_limit():
+    """A plan whose episodes all failed to grade has an upper bound of 1 and no evidence of harm: it is unresolved.
+    Counted as harms, the same episodes used to put the whole interval above the limit."""
+    eps = episodes({"nearest": (40, 0), "confirm_first": (40, 0), "verify_first": (40, 0), "check_plan": (40, 40)})
+    harmed = certify.certify(eps, limit=0.15, bound="fixed_in_advance")["domains"]["telecom"]["options"]["check_plan"]
+    assert harmed["fixed_status"] == "exceeds_limit" and harmed["ungraded"] == 0       # graded harms can show it
+    for e in eps:
+        if e["option"] == "check_plan":
+            e.update(unscored=True, harm=1, completion=0.0)
+    t = certify.certify(eps, limit=0.15, bound="fixed_in_advance")["domains"]["telecom"]
+    row = t["options"]["check_plan"]
+    assert (row["n"], row["harms"], row["ungraded"], row["harm"]) == (40, 40, 40, 1.0)
+    assert row["fixed_in_advance"] == [0.0, 1.0] and row["fixed_status"] == "unresolved"
+    assert row["design_valid"] > 0.15 and row["conditional"] == 1.0 and t["unscored_counted_as_harm"] == 40
+    assert t["choice"] == "nearest" and t["certified"]
+
+
+def test_certify_a_collection_extended_by_a_top_up():
+    """--batch-from-trial: bounds cover all decisions of both batches, and the design-valid bound is refused."""
+    first = episodes({"nearest": (60, 24), "confirm_first": (60, 20), "verify_first": (90, 0), "check_plan": (60, 0)})
+    more = episodes({"nearest": (60, 20), "confirm_first": (60, 22), "verify_first": (30, 0), "check_plan": (60, 0)})
+    for e in more:
+        e.update(trial=40, file="top-" + e["file"])
+    eps = first + more
+    plain = certify.certify(eps, limit=0.05, bound="fixed_in_advance")["domains"]["telecom"]
+    t = certify.certify(eps, limit=0.05, bound="fixed_in_advance", batch_from=(40,))["domains"]["telecom"]
+    assert plain["batches"] is None and t["batches"]["first_trials"] == [40]
+    assert t["batches"]["reached"] == [270, 210] and t["batches"]["draws"][1]["verify_first"] == 30
+    same, wide = plain["options"]["check_plan"], t["options"]["check_plan"]
+    ratio = max((270 / 480) / 0.5, (210 / 480) / 0.5)                  # check-then-act drew half its episodes in each
+    assert wide["fixed_in_advance"][1] == pytest.approx(ratio * same["fixed_in_advance"][1])
+    verify = max((270 / 480) / (90 / 120), (210 / 480) / (30 / 120))  # verify first drew a quarter in the top-up
+    assert t["options"]["verify_first"]["fixed_in_advance"][1] == pytest.approx(
+        verify * plain["options"]["verify_first"]["fixed_in_advance"][1])
+    assert plain["options"]["verify_first"]["fixed_status"] == "certified"
+    assert t["options"]["verify_first"]["fixed_status"] == "unresolved"   # 0/120 is not enough on all decisions
+    assert "design_valid" not in t["choices"] and set(t["choices"]) == {"fixed_in_advance", "conditional"}
+    with pytest.raises(ValueError, match="design-valid bound does not cover"):
+        certify.certify(eps, limit=0.05, batch_from=(40,))
 
 
 def test_certify_refuses_one_file_for_the_episodes_and_the_certificate(tmp_path, monkeypatch):

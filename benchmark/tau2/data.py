@@ -142,6 +142,12 @@ def plan_seed(domain: str, task_id: str, trial: int) -> int:
     return int(hashlib.sha256(f"plan|{domain}|{task_id}|{trial}".encode()).hexdigest()[:16], 16)
 
 
+def trial_seed(domain: str, task_id: str, trial: int) -> int:
+    """The seed of arm trial's assignment: a 64-bit hash of the episode's domain, task and trial, so no two episodes
+    share a draw (:func:`episode_seed` takes 997 values per trial)."""
+    return int(hashlib.sha256(f"trial|{domain}|{task_id}|{trial}".encode()).hexdigest()[:16], 16)
+
+
 def scored_task(task):
     """A copy of the task with the natural-language assertion removed from the reward basis."""
     from tau2.data_model.tasks import RewardType

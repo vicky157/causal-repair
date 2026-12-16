@@ -17,6 +17,11 @@ nearest repair and it completes no less (``--min-reduction`` and ``--min-complet
 ``timeout_counts.json`` holds the counts of the paper's collection with one episode per draw seed, the rule of
 ``benchmark.tau2.certify``. This analysis was added after the paper's tests; it reads the training decisions
 only and says nothing about new tasks. No model server and no benchmark install are needed.
+
+``timeout_counts_topup.json`` holds the same collections after their top-up. Its ``batches`` give each batch's
+draw counts: the options' draws are spread differently over the two batches, so every interval is widened to
+cover the option's average over all decisions of both batches (:func:`causalrepair.certify.common_interval`),
+and the options are compared on one population.
 """
 from __future__ import annotations
 
@@ -42,7 +47,7 @@ def analyze(row: dict, beta: float = 0.05) -> MenuEffects:
     if row.get("shared_seeds_in_counts"):
         raise ValueError("these counts include repeated draws; use benchmark.tau2.sensitivity for them")
     return menu_effects(OPTIONS, row["draws"], row["harms"], row["completions"], baseline=BASELINE, beta=beta,
-                        ungraded=row.get("ungraded"))
+                        ungraded=row.get("ungraded"), batches=row.get("batches"))
 
 
 def main() -> None:
@@ -70,7 +75,9 @@ def main() -> None:
     print(f"Each plan against the nearest repair at the timeout decision. All intervals of an agent hold together "
           f"with probability at least {1 - a.beta:g}.")
     for agent, r in reports.items():
-        print(f"\n{agent}   M={r.reached}   supported at limit {a.limit:g}: {', '.join(passing[agent]) or 'none'}")
+        made = f" in {r.batches} batches (intervals cover all their decisions)" if r.batches > 1 else ""
+        print(f"\n{agent}   M={r.reached}{made}   supported at limit {a.limit:g}: "
+              f"{', '.join(passing[agent]) or 'none'}")
         print(f"  {'plan':14} {'harm':>7}  {'harm at most':>12}  {'harm reduction':>18}  {'completion gain':>18}")
         for o in OPTIONS:
             arm = r.arms[o]

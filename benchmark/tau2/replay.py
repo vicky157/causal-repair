@@ -11,6 +11,11 @@ Results are recorded the moment each call runs, as the new runtime does.
 The timeout plans replay with the guard's own record check: before a timeout tool's first call the replay reads its
 target's trusted record from the replayed database, as the live guard does. Arm "certified" reads its certificate
 from the run's manifest. The paper's logs name the arms differently (``ARM_OF``); runs of this package replay too.
+
+A first-disagreement trial and a gated run (arms trial and gated; in the research logs of the trial with LLM agents,
+trial_read and gated_read) replay in mode "trial", where the library computes both guards at every write. The
+replay compares both choices, the nearest repair's and the fitted guard's, with the recorded ones. Which of the two
+acted came from the run's own draw or gate, so the replay follows the recorded choice.
 """
 from __future__ import annotations
 
@@ -28,7 +33,7 @@ from causalrepair.learn import RETRY
 from ..common.arms import RESEARCH_NAMES, load_artifact
 from ..common.paths import ROOT, use
 from . import data
-from .episode import ARMS, BLOCKED, DROPPED, Episode, make_guard, verify_after_timeout  # noqa: F401
+from .episode import ARMS, BLOCKED, DROPPED, TRIAL_ARMS, Episode, make_guard, verify_after_timeout  # noqa: F401
 from .grading import trace_of
 from .plans import FIXED_ARMS, PLAN_ARMS, load_certificate
 from .policy import WRITE_TOOLS
@@ -38,9 +43,10 @@ ARM_OF = {**RESEARCH_NAMES, "randomized_read": "collect", "verify_read": "verify
           "verify_unknown": "verify_after_timeout", "causal_read": "learned", "causal_once": "learned",
           "causal_fixed": "learned", "committed_read": "check_then_act", "randomized_cert": "collect_cert",
           "certified_plan": "certified", "prompt_check": "prompt_check", "llm_judge_gptoss": "judge",
-          **{a: a for a in FIXED_ARMS}}
+          "trial_read": "trial", "gated_read": "gated", **{a: a for a in FIXED_ARMS}}
 JUDGES = ("judge",)                       # their choice depends on a model's answer: rules, menu and stratum only
-FIELDS = ("rules", "class", "menu", "stratum", "chosen", "propensity", "option")
+FIELDS = ("rules", "class", "menu", "stratum", "chosen", "propensity", "option", "nearest", "candidate")
+BOTH = ("nearest", "candidate")           # the trial arms: both guards' choices at every write
 _TASKS: dict = {}
 manifest_of = data.manifest_of
 
@@ -84,6 +90,17 @@ def recorded_menu(arm: str, r: dict) -> list:
     return r.get("target_menu", r["menu"]) if arm in ("learned", "matched") else r["menu"]
 
 
+def recorded_pair(rec: dict, k: int, r: dict) -> tuple:
+    """The two guards' recorded choices at the episode's k-th write decision: this package's runs keep them in the
+    decision, the research logs of the trial in ``fd_trial.log``."""
+    if "candidate" in r:
+        return r["nearest"], r["candidate"]
+    e = rec["fd_trial"]["log"][k]
+    if e["index"] != k or e["stratum"] != r["stratum"]:
+        raise ValueError(f"the trial log's entry {k} does not belong to the record's decision {k}")
+    return e["nearest"], e["candidate"]
+
+
 def fitted_stratum(r: dict, earlier: list[dict]) -> str:
     """The recorded stratum as the paper's fit used it. Some early collection runs were logged before the guard wrote
     ``retry|``; the fit added it afterwards, where an earlier proposal of the same tool in the episode was stopped (the
@@ -120,7 +137,7 @@ def replay(path: Path, artifacts: dict) -> list[dict]:
     trace = json.load(gzip.open(trace_file))
     task = task_of(domain, data.split_of_record(path, rec), rec["task_id"])
     artifact = None
-    if arm in ("learned", "matched"):
+    if arm in ("learned", "matched", *TRIAL_ARMS):
         apath = manifest_of(path).get("artifact")
         artifact = artifacts.setdefault(apath, load_artifact(ROOT / apath))
     env = build_environment(domain)
@@ -136,7 +153,8 @@ def replay(path: Path, artifacts: dict) -> list[dict]:
         session = make_guard(domain, arm, env, artifact=artifact, seed=rec["seed"], once=once).session(path.stem,
                                                                                                         domain)
     else:
-        ep = Episode(domain, arm, env, seed=rec["seed"], artifact=artifact, timeouts=timeouts, episode_id=path.stem,
+        ep = Episode(domain, "trial" if arm in TRIAL_ARMS else arm, env, seed=rec["seed"], artifact=artifact,
+                     timeouts=timeouts, episode_id=path.stem,
                      certificate=certificate_of(path) if arm == "certified" else None, once=once,
                      plan_seed=rec.get("plan_seed"))
         session, records = ep.session, ep.records
@@ -165,14 +183,17 @@ def replay(path: Path, artifacts: dict) -> list[dict]:
                     records.note(call)
                 d = session.review(call)
                 new = session.records[-1]
+                pair = recorded_pair(rec, len(earlier), r) if arm in TRIAL_ARMS else (None, None)
                 got = dict(rules=[v.rule for v in d.violations], **{"class": iv.violation_class(d.violations)},
                            menu=new["target_menu"] if arm in ("learned", "matched") else d.menu,
                            stratum=d.stratum, chosen=d.intervention, propensity=round(d.propensity, 9),
-                           option=new.get("option"))
+                           option=new.get("option"), nearest=new.get("nearest"), candidate=new.get("candidate"))
                 want = dict(rules=[v["rule"] for v in r["violations"]], **{"class": recorded_class(r)},
                             menu=recorded_menu(arm, r), stratum=fitted_stratum(r, earlier), chosen=r["chosen"],
-                            propensity=round(r["propensity"], 9), option=r.get("cert_option", r.get("option")))
-                skip = {"chosen", "propensity"} if arm in JUDGES else set()
+                            propensity=round(r["propensity"], 9), option=r.get("cert_option", r.get("option")),
+                            nearest=pair[0], candidate=pair[1])
+                skip = ({"chosen", "propensity", *BOTH} if arm in JUDGES else
+                        {"chosen", "propensity", "option"} if arm in TRIAL_ARMS else set(BOTH))
                 out.append(dict(file=str(path), arm=rec["arm"], domain=domain, tool=name,
                                 same={f: got[f] == want[f] for f in FIELDS if f not in skip},
                                 got={f: got[f] for f in FIELDS}, want={f: want[f] for f in FIELDS}))
