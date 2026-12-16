@@ -114,7 +114,7 @@ times out but took effect half the time, so a blind retry can write twice. At th
 write, the guard chooses among four options: let the retry run, ask the user first, show the agent the record, or
 check the record and block a repeat that would write twice. Each agent's guard certified its option from randomized
 logs (limit 0.15, [one decision](#one-decision-from-randomized-episodes)); learned one-call guards had not helped
-there.
+there until a trial certified them (last point below).
 
 - In a test fixed in advance on the benchmark's test tasks, certified plans removed all 56 duplicate writes of
   blind retries and raised safe completion from 0.728 to 0.807. With the certificates frozen, on 120 telecom tasks
@@ -128,6 +128,14 @@ there.
   (Qwen3.8-27B or gpt-oss-120b), agents repeated about 80% of such writes.
 - The same pipeline carried over to gpt-oss-120b, from another model family: its logs ruled out the retry and
   asking first, and its certified plan cut harm from 0.358 to 0 on unseen tasks.
+- More draws certify a lower limit. After a top-up of 2,294 randomized episodes, sized from the draw counts alone,
+  both checks are certified at a limit of 0.05 for all five Qwen agents: neither harmed in 435 new draws
+  ([how many draws a limit needs](docs/certify.md#how-many-draws-a-limit-needs)).
+- A learned guard can earn a certificate of its own. A [first-disagreement trial](#when-to-replace-the-nearest-repair)
+  with 592 fresh episodes per agent certified the learned timeout guards of three agents where most disagreements
+  fall, at a permitted write after its timeout. Gated on that certificate, they cut harm on 120 unseen tasks from
+  0.486 to 0.089 and raised safe completion from 0.394 to 0.747. The smaller groups stayed with the nearest repair
+  ([details](docs/trials.md#a-trial-with-llm-agents)).
 
 A fixed check-then-act rule would have served every agent here; certification is what showed, before deployment,
 that it was safe and that asking the user first was not, for every agent except Qwen3.8-27B. Test a guard on held-out tasks before you deploy it. The
@@ -294,7 +302,9 @@ guard = Guard(policy, mode="gated", artifact=artifact, verify=read_record, gate=
 The limit covers enabled groups only. Other groups stay with nearest, which may itself be risky. On the
 [scripted payment example](examples/06_first_disagreement.py), gating reduced harm from 15% to 5% and raised
 safe completion from 85% to 95%. Running the candidate everywhere had 0% harm and 85% safe completion.
-These are exact toy simulator values. See the [assumptions, proof and τ² experiments](docs/trials.md)
+These are exact toy simulator values. With LLM agents on τ²-bench, a trial certified three learned timeout guards,
+and the gated guards cut harm on unseen tasks from 0.486 to 0.089
+([results](docs/trials.md#a-trial-with-llm-agents)). See the [assumptions, proof and τ² experiments](docs/trials.md)
 and [Lean verification of the switching rule](proofs/README.md).
 
 ## Certified plans
