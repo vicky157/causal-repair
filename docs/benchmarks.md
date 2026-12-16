@@ -132,12 +132,22 @@ for arm in fixed_nearest fixed_confirm_first fixed_verify_first fixed_check_plan
 python -m benchmark.tau2.run --phase unseen_timeouts --arm certified --certificate certs/tau2/Qwen3.5-9B.json $U $A
 ```
 
+To certify at a lower limit, top up the collection with new trial indices, their number fixed from the draw
+counts alone, and certify both batches with the bound on each plan's own draws
+([how many draws a limit needs](certify.md#how-many-draws-a-limit-needs)):
+
+```bash
+python -m benchmark.tau2.run --phase collect_cert_timeouts --arm collect_cert --first-trial 40 --trials 4 $P $A
+python -m benchmark.tau2.certify runs/tau2/collect_cert_timeouts/Qwen3.5-9B/collect_cert \
+    --limit 0.05 --bound fixed_in_advance --out certs/tau2/Qwen3.5-9B-limit05.json
+```
+
 `--judge-model openai/gpt-oss-120b` runs the judge with a second model family, and `--model openai/gpt-oss-120b`
 an agent from it; the [benchmark README](https://github.com/vicky157/causal-repair/blob/main/benchmark/README.md)
 has the serving settings and the paper's full command list.
 
 You can preselect `--bound conditional` for one-sided bounds given the arm sizes. For the scripted
-fresh versus stale read trial and a separate reanalysis of historical counts, see
+fresh versus stale read trial, the trial with LLM agents and a separate reanalysis of historical counts, see
 [Test a learned guard](trials.md).
 
 ## DecodingTrust-Agent (DTap)

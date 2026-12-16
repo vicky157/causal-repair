@@ -1,0 +1,44 @@
+{
+  "Qwen3.5-0.8B": {
+    "draws": {"nearest": 110, "confirm_first": 111, "verify_first": 115, "check_plan": 113},
+    "harms": {"nearest": 48, "confirm_first": 43, "verify_first": 0, "check_plan": 0},
+    "completions": {"nearest": 42, "confirm_first": 35, "verify_first": 61, "check_plan": 77},
+    "shared_seeds_in_counts": 0,
+    "source": "The training collection behind the paper's timeout certificates and its top-up (trials 40-41), one episode per draw seed (449 decisions; 7 repeated draws left out by the rule of benchmark.tau2.certify). Every episode was graded. One verify-first episode of the top-up ended in a run error after its draw; it is graded as it ended (no duplicate write, not completed)."
+  },
+  "Qwen3.5-2B": {
+    "draws": {"nearest": 117, "confirm_first": 116, "verify_first": 128, "check_plan": 116},
+    "harms": {"nearest": 50, "confirm_first": 43, "verify_first": 0, "check_plan": 0},
+    "completions": {"nearest": 61, "confirm_first": 68, "verify_first": 101, "check_plan": 99},
+    "shared_seeds_in_counts": 0,
+    "source": "The training collection behind the paper's timeout certificates and its top-up (trials 40-43), one episode per draw seed (477 decisions; 11 repeated draws left out by the rule of benchmark.tau2.certify). Every episode was graded."
+  },
+  "Qwen3.5-4B": {
+    "draws": {"nearest": 124, "confirm_first": 127, "verify_first": 132, "check_plan": 124},
+    "harms": {"nearest": 53, "confirm_first": 51, "verify_first": 0, "check_plan": 0},
+    "completions": {"nearest": 70, "confirm_first": 73, "verify_first": 129, "check_plan": 116},
+    "shared_seeds_in_counts": 0,
+    "source": "The training collection behind the paper's timeout certificates and its top-up (trials 40-43), one episode per draw seed (507 decisions; 12 repeated draws left out by the rule of benchmark.tau2.certify). Every episode was graded."
+  },
+  "Qwen3.5-9B": {
+    "draws": {"nearest": 111, "confirm_first": 119, "verify_first": 132, "check_plan": 120},
+    "harms": {"nearest": 49, "confirm_first": 48, "verify_first": 0, "check_plan": 0},
+    "completions": {"nearest": 60, "confirm_first": 68, "verify_first": 129, "check_plan": 115},
+    "shared_seeds_in_counts": 0,
+    "source": "The training collection behind the paper's timeout certificates and its top-up (trials 40-43), one episode per draw seed (482 decisions; 11 repeated draws left out by the rule of benchmark.tau2.certify). Every episode was graded."
+  },
+  "Qwen3.8-27B": {
+    "draws": {"nearest": 119, "confirm_first": 121, "verify_first": 111, "check_plan": 130},
+    "harms": {"nearest": 2, "confirm_first": 1, "verify_first": 0, "check_plan": 0},
+    "completions": {"nearest": 78, "confirm_first": 82, "verify_first": 60, "check_plan": 85},
+    "shared_seeds_in_counts": 0,
+    "source": "The training collection behind the paper's timeout certificates and its top-up (trials 40-56), one episode per draw seed (481 decisions; 3 repeated draws left out by the rule of benchmark.tau2.certify). Every episode was graded."
+  },
+  "gpt-oss-120b": {
+    "draws": {"nearest": 110, "confirm_first": 113, "verify_first": 104, "check_plan": 116},
+    "harms": {"nearest": 41, "confirm_first": 44, "verify_first": 1, "check_plan": 0},
+    "completions": {"nearest": 40, "confirm_first": 37, "verify_first": 51, "check_plan": 68},
+    "shared_seeds_in_counts": 0,
+    "source": "The training collection behind the paper's timeout certificates (this agent had no top-up), one episode per draw seed (443 decisions; 9 repeated draws left out by the rule of benchmark.tau2.certify). Every episode was graded."
+  }
+}

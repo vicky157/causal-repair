@@ -16,7 +16,8 @@ margins, a switch needs evidence of **both** non-increasing harm and non-decreas
 Every enabled group must also meet your absolute harm limit. **The fallback has no absolute guarantee.**
 
 This is an experimental extension of the [paper](https://arxiv.org/abs/2612.00565v1). It requires
-new randomized trials. Use a sandbox where either policy can be evaluated responsibly.
+new randomized trials. Use a sandbox where either policy can be evaluated responsibly. On τ²-bench it has
+run with a scripted agent and [with LLM agents](#a-trial-with-llm-agents).
 
 ## Run a trial
 
@@ -259,7 +260,7 @@ the gate's three tests against the baseline. Pass `ungraded=` for draws with no 
 then holds whichever way the missing grades fall. A harm upper limit from this family is also a valid
 one-decision bound. It is looser than `bound="conditional"`, which spends its error on m limits.
 
-## Two checks on τ² telecom
+## Checks on τ² telecom
 
 ### A fresh experiment on the simulator
 
@@ -282,7 +283,48 @@ paired faults** using the same tasks and fault draws for all three guards.
 
 The gate saves half the verification reads in this constructed mix. It cannot make a stale source
 reliable. The 5% limit applies only to the enabled primary group. This is a mechanism test with a
-scripted agent, separate from the published LLM evaluations.
+scripted agent, separate from the published LLM evaluations. The next section runs the trial with LLM agents.
+
+### A trial with LLM agents
+
+After the paper's tests (newer than arXiv v1), three Qwen agents (0.8B, 4B and 9B) each got a trial of
+their learned timeout guard, which was fitted on that agent's randomized timeout logs and frozen. For the
+2B and 27B agents the fitted guard makes the nearest repair's choices, so the two never disagree and there
+was nothing to try.
+
+The plan was fixed before the first episode: 592 fresh episodes per agent on the 74 telecom training
+tasks, a harm limit of 0.15, β = 0.05 and a completion margin of 0.05 (`min_completion_gain=-0.05`, as
+in the paper's tests). Every episode counts. Ten 0.8B episodes ended in a run error and count as not
+completed.
+
+For every agent the trial switched on one group, a permitted write after its timeout, and left the
+smaller groups with the nearest repair. The table gives that group. All limits of an agent hold together
+with probability at least 95%. Lower limits are rounded down and upper limits up.
+
+| Agent | Never disagreed | Nearest harmed | Learned harmed | Learned harm at most | Harm reduction at least | Completion gain at least |
+|---|---:|---:|---:|---:|---:|---:|
+| Qwen3.5 0.8B | 281 | 51/109 | 3/123 | 0.098 | 0.229 | −0.005 |
+| Qwen3.5 4B | 202 | 58/118 | 0/126 | 0.048 | 0.310 | 0.237 |
+| Qwen3.5 9B | 246 | 62/136 | 0/128 | 0.048 | 0.286 | 0.264 |
+
+The frozen gates then ran on 120 telecom tasks that no earlier run had used, next to the nearest
+repair and the learned guard everywhere. All three guards saw the same tasks and faults (1,080 episodes,
+the three agents pooled).
+
+| Guard | Harm | Safe completion |
+|---|---:|---:|
+| Nearest | 0.486 | 0.394 |
+| Learned everywhere, no certificate | 0.025 | 0.792 |
+| Gated | 0.089 | 0.747 |
+
+Against the nearest repair the gated guards cut harm by 0.397 (95% interval 0.325 to 0.472) and raised
+safe completion by 0.353 (0.281 to 0.428). Both intervals exclude zero for each agent on its own. As in
+the payment example, the gate gives up some safety for its certificate. Where the first disagreement fell
+in the switched-on group, the gated guards harmed in 3 of 265 episodes. In the groups that stayed with the
+nearest repair they harmed in 29 of 78. The limit covers the switched-on group only.
+
+These runs used the paper's research code with this library's `trial_certificate`. `benchmark.tau2.run`
+has no trial arm.
 
 ### Sensitivity of the published timeout results
 
@@ -371,6 +413,18 @@ plan is shown to differ either. Safe completion provably rises for 4B and 9B und
 three tests support a check for those three agents only. With the margin of 0.05 that the paper's tests
 use for safe completion (`--min-completion-gain -0.05`), they support the plan each agent's certificate
 chose, and no switch for 27B.
+
+**With more draws.** After the paper's tests the five Qwen collections were
+[topped up](certify.md#how-many-draws-a-limit-needs) with 2,294 episodes.
+`benchmark/tau2/timeout_counts_topup.json` holds both batches together, and gpt-oss-120b's counts unchanged.
+
+```bash
+python -m benchmark.tau2.effects --counts benchmark/tau2/timeout_counts_topup.json --limit 0.05
+```
+
+Both checks then cut average harm by at least 0.255 in the four smaller Qwen agents. At a limit of 0.05 and
+with no completion margin, the three tests support check then act for 0.8B and both checks for 2B, 4B and
+9B. For 27B, whose retry harmed twice in 119 decisions, still no plan is shown to differ.
 
 This analysis was added after the paper's tests. It covers the training decisions and says nothing
 about new tasks. In this collection the plan was the first draw of a generator seeded with the episode

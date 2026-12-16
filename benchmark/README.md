@@ -143,6 +143,11 @@ the same plan, so only the first of them (by task, then trial) counts. An episod
 could not be graded counts as harmed, so a plan whose runs fail more often gains nothing. A certificate is never
 overwritten without `--force`, and `--episodes` (each episode's grade) must name another file than `--out`.
 
+To certify at a lower limit, top up the collection: run more trials of arm `collect_cert` with new `--first-trial`
+indices, their number fixed from the draw counts alone, and certify both batches with
+`--limit 0.05 --bound fixed_in_advance`. A harm-free plan needs 99 draws of its own for 0.05
+([how many draws a limit needs](../docs/certify.md#how-many-draws-a-limit-needs)).
+
 Two offline checks are described in [First-disagreement trials](../docs/trials.md).
 The first uses the pinned τ² telecom backend with scripted proposals and fresh or stale reads. The other
 commands only require the aggregate counts in this repository.
@@ -155,7 +160,10 @@ python -m benchmark.tau2.effects
 ```
 
 The last command gives each timeout plan against the nearest repair from the counts with one episode per seed
-(`benchmark/tau2/timeout_counts.json`).
+(`benchmark/tau2/timeout_counts.json`). `--counts benchmark/tau2/timeout_counts_topup.json` reads the same
+collections after their top-up, which certifies both checks at a limit of 0.05 for the five Qwen agents.
+The [trial with LLM agents](../docs/trials.md#a-trial-with-llm-agents) ran with the paper's research code;
+`benchmark.tau2.run` has no trial arm.
 
 Arm `certified` reads the frozen choice (`--certificate`), each `fixed_<plan>` arm applies one plan, and
 `prompt_check` is a prompt-only baseline: the guard of `fixed_nearest`, plus one paragraph at the end of the agent's

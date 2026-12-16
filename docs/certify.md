@@ -226,6 +226,34 @@ draws (`fixed_lower`, `fixed_upper`). Given the draw counts it covers the same a
 however the tasks differ ([why](trials.md#conditional-count-lemma)), and it can also prove an option too risky
 (`exceeds_limit`).
 
+### How many draws a limit needs
+
+Under `bound="fixed_in_advance"`, an option with no harm in N draws has the upper end `1 - (beta / 2m) ** (1 / N)`.
+With four options and `beta = 0.05`, that is at most 0.15 from 32 draws, 0.10 from 49 and 0.05 from 99.
+
+If a collection falls short, top it up. Fix the number of new episodes from the draw counts alone, never from
+the outcomes, and run all of them. Then add the two batches' counts and certify again. The bound now covers the
+average of the two batches' harm rates, weighted by the option's draws in each. The top-up is a second look at
+the first batch: two looks hold together with probability at least `1 - beta`, where one holds with `1 - beta / 2`.
+
+The paper's timeout collections were sized for a limit of 0.15. After its tests (newer than arXiv v1), the five
+Qwen agents got 2,294 more episodes, sized so that every option would reach 99 draws. Neither check harmed in
+435 new draws, and both checks are now certified at a limit of 0.05 for all five agents. Bounds are rounded up.
+
+| Agent | Verify first | Bound | Check then act | Bound | Choice at 0.05 |
+|---|---:|---:|---:|---:|---|
+| Qwen3.5 0.8B | 0/115 | 0.044 | 0/113 | 0.044 | check then act |
+| Qwen3.5 2B | 0/128 | 0.039 | 0/116 | 0.043 | check then act |
+| Qwen3.5 4B | 0/132 | 0.038 | 0/124 | 0.041 | verify first |
+| Qwen3.5 9B | 0/132 | 0.038 | 0/120 | 0.042 | verify first |
+| Qwen3.8 27B | 0/111 | 0.045 | 0/130 | 0.039 | check then act |
+
+Each agent's choice at 0.10 and 0.15 is as before. At 0.05 each agent keeps the choice it made at 0.15, except
+the 27B agent, which moves from the retry to check then act. The unseen-task tests ran the choices made at 0.15.
+`benchmark/tau2/timeout_counts_topup.json`
+holds these counts, and the [effects analysis](trials.md#exact-effects-with-one-episode-per-seed) compares the
+plans on them.
+
 ### Conditional bounds for heterogeneous tasks
 
 Use `bound="conditional"` to decide with one-sided upper limits given the counts assigned to each
