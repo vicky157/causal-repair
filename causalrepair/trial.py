@@ -18,7 +18,8 @@ from collections import defaultdict
 from dataclasses import dataclass, replace
 from typing import Mapping, Sequence
 
-from .certify import batch_weights, common_interval, conditional_upper, whole
+from .certify import (_batch_count, _draw_counts, _menu_options, batch_weights, common_interval,
+                      conditional_upper, whole)
 
 
 @dataclass(frozen=True)
@@ -128,29 +129,22 @@ def menu_effects(menu: Sequence[str], draws: Mapping[str, int], harms: Mapping[s
     on different populations. Each interval is therefore widened to cover the option's average over all decisions of
     all batches (:func:`causalrepair.certify.common_interval`), so effects compare the options on one population.
     """
-    menu = list(menu)
-    if not menu or len(set(menu)) != len(menu):
-        raise ValueError("the menu must hold distinct options")
+    menu = _menu_options(menu)
     if not 0 < beta < 1:
         raise ValueError("beta must lie in (0, 1)")
     baseline = menu[0] if baseline is None else baseline
     if baseline not in menu:
         raise ValueError(f"the baseline {baseline!r} is not on the menu")
-    tables = dict(draws=draws, harms=harms, completions=completions, ungraded=ungraded or {})
-    for name, table in tables.items():
-        unknown = sorted(map(str, set(table) - set(menu)))
-        if unknown:
-            raise ValueError(f"{name} names options that are not on the menu {menu}: {unknown}")
+    ungraded = ungraded or {}
+    counts = _draw_counts(menu, draws, ungraded, harms=harms, completions=completions,
+                          zero_hint="say 0 where there was none")
     alpha = beta / (4 * len(menu))
-    for name in ("harms", "completions"):
-        left_out = [o for o in menu if whole(draws.get(o, 0), f"draws[{o!r}]") and o not in tables[name]]
-        if left_out:
-            raise ValueError(f"{name} gives no count for the drawn options {left_out}: a left-out count is not "
-                             "zero (say 0 where there was none)")
-    spread = batch_weights(menu, draws, batches)
+    spread = batch_weights(menu, counts, batches)
     arms = {}
-    for o in menu:
-        n, h, f, d = (whole(tables[name].get(o, 0), f"{name}[{o!r}]") for name in tables)
+    for o, n in counts.items():
+        h = whole(harms.get(o, 0), f"harms[{o!r}]")
+        f = whole(completions.get(o, 0), f"completions[{o!r}]")
+        d = whole(ungraded.get(o, 0), f"ungraded[{o!r}]")
         if min(n, h, f, d) < 0 or h + f + d > n:
             raise ValueError(f"need harms + completions + ungraded <= draws for {o!r} (a safe completion has no harm)")
         arm = _band(n, h, f, d, alpha)
@@ -158,8 +152,7 @@ def menu_effects(menu: Sequence[str], draws: Mapping[str, int], harms: Mapping[s
                           safe_completion=Interval(*common_interval(arm.safe_completion.lower,
                                                                     arm.safe_completion.upper, *spread[o])))
     effects = {o: _effects(arms[baseline], arms[o]) for o in menu if o != baseline}
-    return MenuEffects(baseline, arms, effects, sum(a.draws for a in arms.values()), beta, alpha,
-                       sum(1 for b in batches if sum(b.values())) if batches is not None else 1)
+    return MenuEffects(baseline, arms, effects, sum(counts.values()), beta, alpha, _batch_count(batches))
 
 
 def _design_id(guard) -> str:

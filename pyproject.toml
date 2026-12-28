@@ -22,3 +22,6 @@ bench = ["httpx>=0.24", "openai>=1.59", "loguru>=0.7"]     # benchmark/ (each be
 
 [tool.setuptools.packages.find]
 include = ["causalrepair*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -48,4 +48,5 @@ kramdown:
 exclude:
   - figures/make_figures.py
   - figures/make_logo.py
+  - figures/make_method.py
   - figures/data.json

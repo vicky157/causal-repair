@@ -20,12 +20,10 @@ import sys
 from pathlib import Path
 from typing import Iterable
 
-from ..common.paths import BENCH
+from ..common.paths import BENCH, CARBENCH_DATASET, SOURCES
 
-# git url, pinned revision, directory under BENCH, import path inside it
-SOURCE = ("https://github.com/CAR-bench/car-bench.git", "ce6dc9d08f4ff81eb4c1a5c317aff25112ee950b", "car-bench", ".")
-# Hugging Face dataset id, pinned revision, directory under BENCH
-DATASET = ("johanneskirmayr/car-bench-dataset", "1fcf24ad802c42e04a0d8fe05b5ca0d481a4e7af", "car-bench-dataset")
+SOURCE = SOURCES["carbench"]
+DATASET = CARBENCH_DATASET
 TYPES = ("base", "disambiguation")
 TRIALS = 3
 OFFLINE = {"LITELLM_LOCAL_MODEL_COST_MAP": "True", "HF_HUB_OFFLINE": "1", "HF_DATASETS_OFFLINE": "1"}

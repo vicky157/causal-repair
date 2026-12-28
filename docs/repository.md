@@ -35,7 +35,7 @@ causal-repair/
 ├── tests/                   tests of the library and of the benchmark code
 ├── docs/                    this website, the figures of the README, and the logo
 ├── pyproject.toml           package settings
-└── README.md                a short overview
+└── README.md                installation, quickstart and results
 ```
 
 ## The library in one picture
@@ -51,34 +51,45 @@ causal-repair/
 ```bash
 git clone https://github.com/vicky157/causal-repair.git
 cd causal-repair
-pip install -e ".[test]"
-pytest
+python -m pip install -e ".[test]"
+python -m pytest -q tests
+python -m benchmark.tau2.llm_trial
 ```
 
-Some benchmark tests are skipped when a benchmark is not installed, or when they need the paper's recorded runs.
+The tests run the README quickstart and verify the frozen trial artifacts. Some integration tests
+require optional benchmark installations or separate episode logs. The final command checks the
+saved gates and recomputes held-out outcomes offline.
 
-The examples are a quick check that nothing is broken:
+To run the six examples without leaving a fitted guard in your checkout, use the installed package
+and run them in a temporary directory.
 
 ```bash
-for f in examples/*.py; do python "$f" > /dev/null && echo "ok $f"; done
+examples="$PWD/examples"
+scratch=$(mktemp -d)
+(cd "$scratch" && for file in "$examples"/*.py; do python "$file" || exit 1; done)
 ```
 
 ## The README figures
 
-`docs/figures/make_figures.py` builds the four figures of the README, each in a light and a dark version. It needs
-Google Chrome and `pip install pymupdf`. The numbers of the paper that two of the figures show are kept in
-`docs/figures/data.json`.
+From the checkout root, regenerate the SVG charts with the core dependencies. The benchmark and
+consequence charts use `docs/figures/data.json`. The calibration chart reruns the payment example.
+The workflow SVG is the still frame shown to readers who prefer reduced motion.
 
 ```bash
 python docs/figures/make_figures.py
 ```
 
-`docs/figures/make_logo.py` builds the logo in `docs/assets/images/`: the mark, the mark with the name for light and
-dark backgrounds, and the icons for the browser tab. It needs the same tools.
+For GIFs or PNG previews, install `rsvg-convert` (librsvg) and Pillow. The animation cycles through
+repair, direct approval, a confirmation request and the confirmed action in both themes.
 
 ```bash
-python docs/figures/make_logo.py
+python -m pip install Pillow
+python docs/figures/make_method.py
+python docs/figures/make_figures.py --preview /tmp/causalrepair-figures
 ```
+
+Logo generation is separate. It requires Google Chrome and PyMuPDF. Set `CHROME` if Chrome is
+outside its default location, then run `python docs/figures/make_logo.py`.
 
 ## This website
 

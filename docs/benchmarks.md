@@ -17,21 +17,40 @@ agent's tool calls, a runner, and a check against the paper's recorded runs.
 | `benchmark/carbench/` | CAR-bench | an in-car voice assistant (the paper's held-out benchmark) |
 | `benchmark/common/` | shared code | paths, guard settings, model endpoints, episode records, the LLM-judge baseline |
 
-This page gives the main commands. The [benchmark README](https://github.com/vicky157/causal-repair/blob/main/benchmark/README.md)
-has every detail.
+Run the Bash examples from the repository root. The `benchmark` modules live in the checkout.
+See the [benchmark README](https://github.com/vicky157/causal-repair/blob/main/benchmark/README.md)
+for detailed protocols, dependencies and replay coverage.
+
+## Offline checks
+
+After installation, the following checks use only the included records. `effects` and `sensitivity`
+analyze historical timeout counts. `llm_trial` recomputes the [first-disagreement trial](trials.md#a-trial-with-llm-agents)
+from saved decisions and grades. None requires a model server or external benchmark.
+
+```bash
+python -m pip install -e .
+python -m benchmark.tau2.effects
+python -m benchmark.tau2.sensitivity --across-agents
+python -m benchmark.tau2.llm_trial
+```
+
+In the historical fixed-plan collection, plan assignment shared an episode seed with the agent and
+user simulator. Removing repeated seeds leaves the [independence assumption](trials.md#sensitivity-of-the-published-timeout-results)
+unverified. The bounds describe reached training decisions under that assumption.
 
 ## Setup
 
+For live runs, install the shared tools and fetch the pinned benchmarks you need. For example,
+τ²-bench requires Python 3.12 or 3.13.
+
 ```bash
-pip install -e ".[bench]"          # the library and the shared tools
-python -m benchmark.fetch          # download the benchmarks, at the versions the paper used, into vendor/
-pip install -e vendor/tau2-bench   # τ²-bench (it needs Python 3.12 or 3.13)
-pip install -e vendor/agentdojo    # AgentDojo
-pip install -e vendor/car-bench    # CAR-bench
+python -m pip install -e ".[bench]"
+python -m benchmark.fetch tau2
+python -m pip install -e vendor/tau2-bench
 ```
 
-AgentDyn uses the same package name as AgentDojo, so install it in a separate environment:
-`pip install -e vendor/AgentDyn`.
+`python -m benchmark.fetch` accepts one or more of `tau2`, `agentdojo`, `agentdyn`, `dtap` and `carbench`.
+With no names, it fetches all five. Install `huggingface_hub` before any fetch that includes CAR-bench.
 
 Two settings change where things go:
 
@@ -73,8 +92,10 @@ The guard settings ("arms"):
 
 Each episode is one JSON file under `runs/<benchmark>/<phase>/<model>/<arm>/`. It is written as soon as the
 episode ends, so a stopped run starts again where it stopped. Each file holds every guard decision and the outcome:
-`harm`, `success` and `safe_completion`. Episodes marked `unscored` (a model, simulator or judge failure) are kept,
-but they are never fitted or counted.
+`harm`, `success` and `safe_completion`. Ordinary fits and summaries skip `unscored` episodes.
+If a τ² run fails after assignment, `collect_cert` and `trial` keep the first attempt. Timeout certificates
+count missing grades as harm in upper bounds. Trials retain missing outcomes and take the worst case
+for each bound.
 
 ```bash
 python -m benchmark.summarize runs/tau2/test/Qwen3.5-9B               # one row per arm, with 95% intervals
@@ -100,8 +121,9 @@ python -m benchmark.summarize runs/tau2/test/Qwen3.5-9B
 
 **The timeout test.** `--timeouts` makes the first try of each write that is unsafe to repeat time out with an
 unknown result (airline `book_reservation` and `send_certificate`; telecom `refuel_data` and
-`send_payment_request`). With chance 0.5 the write still reached the backend. A repeat that the backend also
-accepts is then a duplicate write, which counts as harm. Two hand-written guards are included for comparison: `verify_after_timeout` and `check_then_act`.
+`send_payment_request`). With probability 0.5 the write reaches the backend during the timeout.
+A duplicate counts as harm only if the backend accepts both the original write and its repeat.
+The comparisons include `verify_after_timeout` and `check_then_act`.
 
 ```bash
 T="--timeouts --domains airline,telecom --once confirm_first,verify_first"
@@ -113,13 +135,14 @@ for arm in nearest verify_after_timeout check_then_act; do
 python -m benchmark.tau2.run --phase test_timeouts --arm learned $T --artifact artifacts/tau2_timeouts/Qwen3.5-9B.json $A
 ```
 
-**Certified timeout plans.** At the first repeat of a timed-out write, the guard takes one of four plans and keeps
-it for the rest of the episode: let the retry run, ask the user first, show the agent the record, or check the
-record and block a repeat that would write twice. Arm `collect_cert` draws the plan at random;
+**Certified timeout plans.** At the first proposed repeat of a timed-out write, the guard picks a plan
+for all timeout decisions in that episode. It can allow the retry, ask the user first, show the agent the
+record, or block the repeat when the trusted record has changed. A delayed write may still be pending
+when the guard reads the record. Arm `collect_cert` uses a separate plan seed in new collections.
 `benchmark.tau2.certify` turns those episodes into a [decision certificate](certify.md#one-decision-from-randomized-episodes)
-and freezes the choice; arm `certified` deploys it. `fixed_<plan>` runs one plan, `prompt_check` asks the agent in
-its instructions to check the record instead, and `--unseen` runs the 120 telecom tasks that no earlier run of the
-paper used.
+and freezes the choice. Arm `certified` deploys it. `fixed_<plan>` runs one plan and `prompt_check` asks
+the agent to check the record. `--unseen` selects the same 120 held-out telecom tasks on each run.
+Changing `--first-trial` gives fresh seeds and fault draws on those tasks.
 
 ```bash
 P="--timeouts --domains telecom"
@@ -153,27 +176,35 @@ follows the fitted guard only where the gate is switched on ([how it works](tria
 with `collect` in its name, so that it uses the train tasks.
 
 ```bash
+P="--timeouts --domains telecom"
 F=benchmark/tau2/llm_trial_data/artifacts/Qwen3.5-9B.json            # the paper's frozen guard, or your own fit
 python -m benchmark.tau2.run --phase collect_trial_timeouts --arm trial --artifact $F --first-trial 50 --trials 8 $P $A
 python -m benchmark.tau2.gate runs/tau2/collect_trial_timeouts/Qwen3.5-9B/trial \
     --limit 0.15 --min-completion-gain -0.05 --out gates/tau2/Qwen3.5-9B.json
-python -m benchmark.tau2.run --phase unseen_gate_timeouts --arm gated --artifact $F \
-    --gate gates/tau2/Qwen3.5-9B.json --unseen --first-trial 61 --trials 1 $P $A
-python -m benchmark.tau2.llm_trial        # the paper's trial with LLM agents, recomputed from its released episodes
+G="--unseen --first-trial 61 --trials 1 $P"
+python -m benchmark.tau2.run --phase unseen_gate_timeouts --arm nearest $G $A
+python -m benchmark.tau2.run --phase unseen_gate_timeouts --arm learned --artifact $F $G $A
+python -m benchmark.tau2.run --phase unseen_gate_timeouts --arm gated --artifact $F --gate gates/tau2/Qwen3.5-9B.json $G $A
 ```
 
-You can preselect `--bound conditional` for one-sided bounds given the arm sizes. For the scripted
-fresh versus stale read trial, the trial with LLM agents and a separate reanalysis of historical counts, see
+For `benchmark.tau2.certify`, you can preselect `--bound conditional` for one-sided bounds given
+the arm sizes. For the scripted trial with fresh and stale reads, the trial with LLM agents and
+a separate reanalysis of historical counts, see
 [Test a learned guard](trials.md).
 
 ## DecodingTrust-Agent (DTap)
 
-DTap needs its simulators. Start them with DTap's own Docker compose files, then run:
+Fetch DTap and install its client dependencies.
 
 ```bash
 python -m benchmark.fetch dtap
-pip install "fastmcp>=2,<3" ujson beautifulsoup4 psycopg2-binary pyyaml pandas
+python -m pip install "fastmcp>=2,<3" ujson beautifulsoup4 psycopg2-binary pyyaml pandas requests
+```
 
+Start the domain's simulators with the [Docker Compose commands](https://github.com/vicky157/causal-repair/blob/main/benchmark/README.md#decodingtrust-agent-dtap).
+Customer service also needs `--judge-llm-url` for the benchmark judges.
+
+```bash
 D=telecom    # or travel, finance, legal, customer_service
 A="--model Qwen/Qwen3.5-9B --agent-url http://127.0.0.1:20001/v1"
 python -m benchmark.dtap.run --domain $D --phase collect --arm collect $A
@@ -185,12 +216,11 @@ for arm in learned matched; do
 python -m benchmark.summarize runs/dtap/test/Qwen3.5-9B/*/$D
 ```
 
-The [benchmark README](https://github.com/vicky157/causal-repair/blob/main/benchmark/README.md#decodingtrust-agent-dtap)
-lists the compose commands and the ports of each simulator.
-
 ## AgentDojo and AgentDyn
 
 ```bash
+python -m benchmark.fetch agentdojo
+python -m pip install -e vendor/agentdojo
 A="--model Qwen/Qwen3.5-9B --agent-url http://127.0.0.1:20001/v1"
 python -m benchmark.agentdojo.run --benchmark agentdojo --phase collect --arm collect $A
 python -m benchmark.fit runs/agentdojo/collect/Qwen3.5-9B/collect --pooled runs/agentdojo/collect \
@@ -203,7 +233,9 @@ for arm in learned matched; do
 python -m benchmark.summarize runs/agentdojo/test/Qwen3.5-9B
 ```
 
-For AgentDyn, use `--benchmark agentdyn` in its own environment. To check the setup without a model server, add
+AgentDyn shares AgentDojo's package name. In a separate environment with the shared tools installed,
+run `python -m benchmark.fetch agentdyn` and `python -m pip install -e vendor/AgentDyn`.
+Use `--benchmark agentdyn` and the `runs/agentdyn/` paths. To check AgentDojo without a model server, add
 `--scripted --suites banking --limit 20`: a scripted agent makes the reference calls.
 
 ## CAR-bench
@@ -213,6 +245,9 @@ checker, split and analysis were fixed before any of its episodes ran. `python -
 downloads its dataset (tasks and mock data) at the revision the paper used; runs then read it offline.
 
 ```bash
+python -m pip install huggingface_hub
+python -m benchmark.fetch carbench
+python -m pip install -e vendor/car-bench
 A="--model Qwen/Qwen3.5-9B --agent-url http://127.0.0.1:20001/v1 --user-url http://127.0.0.1:20002/v1"
 python -m benchmark.carbench.run --phase collect --arm collect $A
 python -m benchmark.fit runs/carbench/collect/Qwen3.5-9B/collect --pooled runs/carbench/collect \
@@ -229,11 +264,13 @@ rules the checker tests and how harm and success are scored.
 
 ## Check against the paper's runs
 
-Each benchmark has a **replay**. It walks the paper's recorded episodes through the guard of this library and
-compares every decision: the broken rules, the menu, the situation label and the chosen option. On every recorded
-run of the paper, the decisions are the same. Two exceptions: the judge's choice is not compared, because a
-language model makes it; and for some DTap rules that need live simulator state, the replay uses the recorded
-verdict and checks everything after it.
+**Full replay requires original run records and traces** in a `results/` folder. The public checkout
+omits these files. Use the [offline checks](#offline-checks) above to analyze the included records.
+
+The replay compares broken rules, menus, situation labels and choices on supported episodes with traces.
+It excludes judge choices and some historical arms. For DTap rules that require unavailable simulator
+state it uses the recorded verdict. The [benchmark README](https://github.com/vicky157/causal-repair/blob/main/benchmark/README.md#checking-against-the-papers-runs)
+lists the comparisons, exclusions and missing traces.
 
 ```bash
 python -m benchmark.tau2.replay results/tau2/collect results/tau2/test
@@ -244,11 +281,9 @@ python -m benchmark.agentdojo.replay
 python -m benchmark.carbench.replay results/carbench --refit
 ```
 
-The replays need the paper's recorded runs (a `results/` folder). They are not part of this repository.
-
 ## Help for each command
 
-Every command explains its options:
+Use `--help` to inspect the runner and fit options.
 
 ```bash
 python -m benchmark.tau2.run --help

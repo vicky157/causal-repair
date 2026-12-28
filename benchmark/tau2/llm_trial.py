@@ -2,9 +2,10 @@
 
     python -m benchmark.tau2.llm_trial
 
-Three Qwen agents (0.8B, 4B, 9B) whose learned timeout guard had not helped on unseen tasks were put on trial
-against the nearest repair: 592 episodes each on the 74 telecom train tasks. Each trial froze a gate. The gated
-guard, the learned guard everywhere and the nearest repair then ran side by side on the 120 unseen telecom tasks.
+For three Qwen agents (0.8B, 4B, 9B), the fitted guard differed from nearest repair on telecom calls.
+Each trial used 592 episodes on 74 training tasks to freeze a gate. The test reused the 120 held-out
+telecom tasks from earlier timeout experiments with fresh fault draws at trial index 61. Each agent ran
+with the gated guard, the learned guard everywhere and nearest repair.
 This module needs only ``causalrepair`` and the files in ``llm_trial_data/``:
 
     artifacts/<agent>.json   the learned guards on trial, frozen before it (each gate names its SHA-256)
@@ -26,6 +27,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections import defaultdict
 from pathlib import Path
 
@@ -65,7 +67,7 @@ def certificate(agent: str) -> TrialCertificate:
 
 
 def test_units() -> dict:
-    """{(agent, arm): {task: episode}} for the test on unseen tasks."""
+    """{(agent, arm): {task: episode}} for the test on held-out tasks."""
     units: dict = defaultdict(dict)
     for line in (DATA / "test_units.jsonl").read_text().splitlines():
         e = json.loads(line)
@@ -120,7 +122,7 @@ def followed(units: dict, agents=AGENTS) -> dict:
 
 
 def main() -> None:
-    print("Trial on the 74 train tasks (8 trials each). U: upper limit on the learned guard's harm in the group.")
+    print("Trial on 74 training tasks (8 episodes per task per agent). U bounds the learned guard's harm in the group.")
     for a in AGENTS:
         g, cert, eps = gates()[a], certificate(a), trial_episodes(a)
         artifact(a)
@@ -130,13 +132,18 @@ def main() -> None:
               f"{len(cert.comparisons)} groups")
         for s, c in cert.comparisons.items():
             fx = c.effects
+            # Round displayed limits outward as in the trial table. Gate decisions use full precision.
+            upper = math.ceil(c.learned.harm.upper * 1000) / 1000
+            reduction = math.floor(fx.harm_reduction.lower * 1000) / 1000
+            gain = math.floor(fx.completion_gain.lower * 1000) / 1000
             print(f"  {s:34s} nearest {c.nearest.harms:3d}/{c.nearest.draws:<3d} learned {c.learned.harms:3d}/"
-                  f"{c.learned.draws:<3d} U {c.learned.harm.upper:.3f}  harm reduction >= "
-                  f"{fx.harm_reduction.lower:+.3f}  completion gain >= {fx.completion_gain.lower:+.3f}  "
+                  f"{c.learned.draws:<3d} U {upper:.3f}  harm reduction >= {reduction:+.3f}  "
+                  f"completion gain >= {gain:+.3f}  "
                   f"{'ON' if s in cert.gate.enabled else 'off'}")
         print(f"  gate {list(cert.gate.enabled)}: {'the frozen gate' if same else 'NOT the frozen gate ' + str(g['enabled'])}")
     units = test_units()
-    print("\nTest on the 120 unseen tasks, three agents (360 episodes per arm)")
+    print("\nTest on the same 120 held-out telecom tasks as earlier runs, with fresh faults "
+          "(trial 61, three agents, 360 episodes per arm)")
     for arm, v in levels(units).items():
         print(f"  {arm:8s} harm {v['harm']:.3f}  safe completion {v['safe_completion']:.3f}")
     prim = {k: paired(units, "gated", "nearest", k) for k in OUTCOMES}

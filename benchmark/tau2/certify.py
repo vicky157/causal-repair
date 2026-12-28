@@ -30,7 +30,9 @@ and the file says that no guarantee holds. The output records all bounds, all ch
 arm "certified" of ``benchmark.tau2.run`` reads its ``choice``. It also grades the paper's recorded collection logs
 (graded from their traces, as the paper did).
 
-Three rules keep the bound's assumptions true of the data:
+The bounds assume independent uniform assignment. The historical collection shared the episode seed with
+the agent and simulator, so independence from their sampling remains unverified even after repeated draws
+are removed. The code enforces three rules:
     one agent        a certificate covers one agent's collection; episodes of several agents raise ValueError, and
                      arm "certified" of ``benchmark.tau2.run`` refuses a certificate issued for another agent
     one draw a seed  episodes whose options were drawn with the same seed drew the same option, so they are not

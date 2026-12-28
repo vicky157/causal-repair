@@ -1,23 +1,20 @@
 """Clone the benchmarks at the revisions the paper used.
 
+    python -m pip install huggingface_hub     # only when fetching CAR-bench, including the default below
     python -m benchmark.fetch                 # all
     python -m benchmark.fetch tau2 agentdojo  # some
     python -m benchmark.fetch carbench        # CAR-bench and its dataset
 
 Then install each benchmark's own requirements into your environment, for example
-``pip install -e vendor/tau2-bench -e vendor/agentdojo`` (see benchmark/README.md). CAR-bench also needs its dataset
-(tasks and mock data), downloaded from Hugging Face at the revision the paper used; this needs ``huggingface_hub``
-(one of CAR-bench's requirements).
+``python -m pip install -e vendor/tau2-bench`` (see benchmark/README.md).
 """
 from __future__ import annotations
 
 import argparse
 import subprocess
 
-from .carbench import data as carbench
-from .common.paths import BENCH, SOURCES
-
-BENCHMARKS = {**SOURCES, "carbench": carbench.SOURCE}
+from .common.paths import BENCH, CARBENCH_DATASET
+from .common.paths import SOURCES as BENCHMARKS
 
 
 def fetch(name: str) -> None:
@@ -41,7 +38,7 @@ def fetch_carbench_dataset() -> None:
     except ImportError:
         raise SystemExit("CAR-bench's dataset is downloaded with huggingface_hub: pip install huggingface_hub "
                          "(or CAR-bench's requirements), then run python -m benchmark.fetch carbench again") from None
-    repo, rev, sub = carbench.DATASET
+    repo, rev, sub = CARBENCH_DATASET
     d = BENCH / sub
     snapshot_download(repo_id=repo, repo_type="dataset", revision=rev, local_dir=str(d),
                       allow_patterns=["README.md", "tasks/*", "mock_data/**"])

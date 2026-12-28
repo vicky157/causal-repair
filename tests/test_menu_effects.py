@@ -4,7 +4,7 @@ from itertools import product
 import pytest
 
 from causalrepair import menu_effects
-from causalrepair.certify import clopper_pearson, conditional_upper
+from causalrepair.certify import clopper_pearson, conditional_upper, decision_certificate
 from causalrepair.trial import Interval
 
 
@@ -135,6 +135,36 @@ def test_a_left_out_count_is_not_zero():
     with pytest.raises(ValueError, match="completions gives no count for the drawn options \\['retry'\\]"):
         menu_effects(menu, draws, harms, dict(check=44))
     assert menu_effects(menu, dict(retry=80), dict(retry=36), dict(retry=40)).arms["check"].draws == 0
+
+
+@pytest.mark.parametrize("table, counts, error", [
+    ("draws", {"a": True}, "whole number"),
+    ("harms", {"a": 0}, "no count for the drawn options"),
+    ("ungraded", {"b": 0.5}, "whole number"),
+    ("ungraded", {"typo": 0}, "not on the menu"),
+])
+def test_both_menu_analyses_reject_invalid_counts(table, counts, error):
+    args = dict(menu=["a", "b"], draws={"a": 2, "b": 2}, harms={"a": 0, "b": 1})
+    args[table] = counts
+    with pytest.raises(ValueError, match=error):
+        decision_certificate(**args, limit=0.2)
+    with pytest.raises(ValueError, match=error):
+        menu_effects(**args, completions={"a": 0, "b": 0})
+
+
+def test_both_menu_analyses_ignore_empty_batches_and_keep_undrawn_options():
+    args = dict(menu=["b", "a", "unused"], draws={"a": 2.0, "b": 2}, harms={"a": 0, "b": 1},
+                ungraded={"a": 1}, batches=[{}, {"a": 2}, {"a": 0}, {"b": 2}])
+    cert = decision_certificate(**args, limit=0.2, bound="conditional")
+    effects = menu_effects(**args, completions={"b": 1, "a": 1})
+    assert cert.batches == effects.batches == 2
+    assert cert.reached == effects.reached == 4
+    assert list(cert.options) == list(effects.arms) == args["menu"]
+    for name, arm in effects.arms.items():
+        option = cert.options[name]
+        assert (arm.draws, arm.harms, arm.ungraded) == (option.draws, option.harms, option.ungraded)
+    assert effects.arms["unused"].harm == Interval(0., 1.)
+    assert cert.upper("unused") == 1.
 
 
 def test_batches_compare_options_on_one_population():

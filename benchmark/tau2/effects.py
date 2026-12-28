@@ -3,10 +3,14 @@
     python -m benchmark.tau2.effects                 # the six agents of the paper
     python -m benchmark.tau2.effects --limit 0.05 --json
 
-The collection drew one of four plans uniformly at each episode's first timeout decision and kept it to the end
-(``benchmark.tau2.plans``), so it is a four-arm randomized trial at that decision. Given how many episodes drew
-each plan, each plan's episodes are a uniform subset of the M that reached the decision, and the conditional
-count lemma (docs/trials.md) bounds each plan's average harm and safe completion over **all** M decisions,
+The collection drew one of four plans at each episode's first timeout decision and kept it to the end
+(``benchmark.tau2.plans``). The bounds assume uniform, independent assignment. The historical collection reused
+the episode seed for plan assignment, the agent and the user simulator. Keeping one episode per seed removes
+repeats but cannot verify independence from their sampling.
+
+Under that assumption, given how many episodes drew each plan, each plan's episodes are a uniform subset
+of the M that reached the decision. The conditional count lemma (docs/trials.md) bounds each plan's
+average harm and safe completion over **all** M decisions,
 however the tasks differ in risk. :func:`causalrepair.menu_effects` turns the counts into 16 one-sided limits per
 agent (four plans, two endpoints, two tails), each at ``beta / 16``. They hold together with probability at
 least ``1 - beta`` for each agent, so every difference below is covered too.
@@ -72,8 +76,9 @@ def main() -> None:
     # Printed ends are rounded outward (lower ends down, upper ends up), so every printed interval still holds.
     down, up = (lambda x: math.floor(x * 1000) / 1000), (lambda x: math.ceil(x * 1000) / 1000)   # noqa: E731
     span = lambda i: f"[{down(i.lower):+.3f}, {up(i.upper):+.3f}]"                     # noqa: E731
-    print(f"Each plan against the nearest repair at the timeout decision. All intervals of an agent hold together "
-          f"with probability at least {1 - a.beta:g}.")
+    print(f"Each plan against the nearest repair at the timeout decision. Under independent uniform assignment, "
+          f"all intervals of an agent hold together with probability at least {1 - a.beta:g}. "
+          "Independence from agent and simulator sampling is unverified in the historical counts.")
     for agent, r in reports.items():
         made = f" in {r.batches} batches (intervals cover all their decisions)" if r.batches > 1 else ""
         print(f"\n{agent}   M={r.reached}{made}   supported at limit {a.limit:g}: "
