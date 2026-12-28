@@ -30,7 +30,6 @@ from ..common.llm import Endpoint
 from ..common.paths import SOURCES
 from ..common.records import dump, finished, run_dir
 from . import data
-from .episode import run_episode
 from .policies import module as policy_module
 from .sim import defaults, open_simulator
 
@@ -106,6 +105,8 @@ def spawn_workers(n: int) -> None:
 def run_cases(simulator, cases: list[data.Case], a: argparse.Namespace, agent: Endpoint, artifact, judge,
               base: Path) -> None:
     """Run the cases one after another on one simulator, writing each record as soon as it ends."""
+    from .episode import run_episode  # Only live runs need the HTTP client.
+
     label, t0 = f"dtap {a.domain} {agent.tag} {a.arm} {a.phase} worker {a.worker}", time.time()
     print(f"[{label}] {len(cases)} episodes to run", flush=True)
     for i, case in enumerate(cases, 1):

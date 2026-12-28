@@ -11,7 +11,7 @@ and less leave out the dotted path.
     docs/assets/images/favicon.ico        32 and 16 px
     docs/assets/images/apple-touch-icon.png   180 px
 
-Like make_figures.py, each SVG is an HTML page that headless Chrome prints to PDF and pymupdf turns into an SVG with
+Each SVG is an HTML page that headless Chrome prints to PDF and pymupdf turns into an SVG with
 the text drawn as outlines, so the logo looks the same everywhere. Needs Google Chrome (or set CHROME) and
 `pip install pymupdf`. The name is set in Avenir Next (macOS); elsewhere the next font in FONT is used.
 
@@ -22,18 +22,42 @@ from __future__ import annotations
 import argparse
 import struct
 import subprocess
+import os
+import re
+import shutil
 import sys
 import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-from make_figures import ROOT, THEMES, chrome, shrink  # noqa: E402
+ROOT = HERE.parents[1]
+THEMES = {
+    "light": dict(bg="#ffffff", ink="#1f2328", blue="#2a78d6"),
+    "dark": dict(bg="#0d1117", ink="#f0f6fc", blue="#3987e5"),
+}
 
 OUT = ROOT / "docs" / "assets" / "images"
 FONT = '"Avenir Next", "Helvetica Neue", Helvetica, Arial, sans-serif'
 BLUE = THEMES["light"]["blue"]                  # the blue of the README figures ("ours")
 NAME_W = 252                                    # width of the name at 46 px in Avenir Next Demi Bold (251.2)
+
+
+def chrome() -> str:
+    for c in (os.environ.get("CHROME"), "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              shutil.which("google-chrome"), shutil.which("chromium"), shutil.which("chromium-browser")):
+        if c and Path(c).exists():
+            return c
+    sys.exit("Google Chrome not found: set CHROME to its path")
+
+
+def shrink(svg: str) -> str:
+    """Drop digits far below a pixel: glyph outlines (in em units) keep 3 decimals, other path data (in units of
+    4/3 px) keeps 1, and every other number keeps 3."""
+    places = lambda n: (lambda m: re.sub(r"(\d*\.\d{%d})\d+" % n, r"\1", m.group(0)))  # noqa: E731
+    svg = re.sub(r'<path id="font_[^>]*>', places(3), svg)
+    svg = re.sub(r'(?<=<path )(?!id="font_)[^>]*', lambda m: re.sub(r' d="[^"]*"', places(1), m.group(0)), svg)
+    svg = re.sub(r"(\d*\.\d{3})\d+", r"\1", svg)
+    return svg.replace(' xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"', "")
 
 
 def mark(size: int, blue: str = BLUE, small: bool = False) -> str:

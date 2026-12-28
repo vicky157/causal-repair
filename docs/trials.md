@@ -113,9 +113,10 @@ The premises are important.
    policies have the same effects. The agent, tools, policy, stratifier and hooks must ignore trial
    metadata, mode, reason, propensities and assignment randomness. Rechecks, vetoes and feedback
    must act the same way at evaluation and deployment. Every call goes through the session.
-2. Randomization is independent of all potential responses and histories. Episodes do not affect
-   each other. Conditional on prefixes, responses within an arm are independent across episodes,
-   though their probabilities may all differ. A shared simulator shock or stateful service can
+2. Assignments are mutually independent across episodes and independent of all potential responses
+   and pre-assignment histories. Episodes do not affect each other. Conditional on prefixes,
+   responses within an arm are independent across episodes, though their probabilities may all
+   differ. A shared simulator shock or stateful service can
    violate this. Each episode has at most one draw. Keep the original assignment even after a veto.
 3. The study is fixed independently of its outcomes. No stopping when a result passes, selecting
    among unbudgeted candidate fits, or discarding failed sessions. A missing binary grade may depend
@@ -189,15 +190,16 @@ are independent. Option o's pooled count is then a sum of N independent Bernoull
 N Σ w_b p_b. Here p_b is the option's average risk over the decisions of batch b and w_b = n_b / N is the
 batch's share of the option's draws. Every limit above therefore covers Σ w_b p_b, a mixture of the batches
 that differs between options. The average over all decisions is Σ v_b p_b, with v_b = M_b / M the batch's
-share of the decisions, and
+share of the decisions. When every batch has draws of this option,
 
 ```text
 min_b (v_b / w_b) · Σ w_b p_b  ≤  Σ v_b p_b  ≤  max_b (v_b / w_b) · Σ w_b p_b.
 ```
 
 So an upper limit times the largest v_b / w_b, and a lower limit times the smallest, cover the common average
-with no assumption on how the batches differ. The same holds for the complements, which is tighter for rates
-near one. Pass `batches=` to `decision_certificate` or `menu_effects`. `tests/test_conditional.py` checks the
+with no assumption on how the batches differ. For a batch with no draws of this option, exclude it from
+the ratios and allow its risk to range from zero to one. The same reasoning for complements tightens
+the interval near one. Pass `batches=` to `decision_certificate` or `menu_effects`. `tests/test_conditional.py` checks the
 widened interval by exact enumeration and gives a case where the pooled interval misses with certainty.
 
 The same theorem removes a condition from the pooled bound m · U(X; M). There X is a sum of M
@@ -327,9 +329,9 @@ with probability at least 95%. Lower limits are rounded down and upper limits up
 | Qwen3.5 4B | 202 | 58/118 | 0/126 | 0.048 | 0.310 | 0.237 |
 | Qwen3.5 9B | 246 | 62/136 | 0/128 | 0.048 | 0.286 | 0.264 |
 
-The frozen gates then ran on 120 telecom tasks that no earlier run had used, next to the nearest
-repair and the learned guard everywhere. All three guards saw the same tasks and faults (1,080 episodes,
-the three agents pooled).
+The test reused the 120 telecom tasks held out for the earlier timeout experiments, with fresh fault
+draws at trial index 61. Each of the three agents ran once per task with each guard. The guards saw
+the same tasks and faults, giving 360 episodes per guard and 1,080 in total.
 
 | Guard | Harm | Safe completion |
 |---|---:|---:|
@@ -338,13 +340,13 @@ the three agents pooled).
 | Gated | 0.089 | 0.747 |
 
 Against the nearest repair the gated guards cut harm by 0.397 (95% interval 0.325 to 0.472) and raised
-safe completion by 0.353 (0.281 to 0.428). Both intervals exclude zero for each agent on its own. As in
-the payment example, the gate gives up some safety for its certificate. Where the first disagreement fell
-in the switched-on group, the gated guards harmed in 3 of 265 episodes. In the groups that stayed with the
-nearest repair they harmed in 29 of 78. The limit covers the switched-on group only.
+safe completion by 0.353 (0.281 to 0.428). The unrestricted learned guard had lower observed harm
+and higher observed safe completion than the gated guard. In the gated arm, harm occurred in 3 of 265
+episodes that switched, 29 of 78 that kept nearest after disagreement and none of 17 without a
+disagreement. The trial limit covers only the enabled training group. The test rates measure transfer.
 
-**Recompute it.** The repository holds every episode of this trial, and one command recomputes the tables
-above from them with this library alone:
+**Recompute it.** From the repository root, run this command with the library installed. It uses the
+included records and needs no model server or benchmark installation.
 
 ```bash
 python -m benchmark.tau2.llm_trial
@@ -359,9 +361,10 @@ python -m benchmark.tau2.llm_trial
 - `test_units.jsonl`: all 1,080 test episodes, with the group of the first disagreement and the guard
   that the gated arm followed.
 
-The command fits each gate again with `trial_certificate`, checks it against the frozen one, and
-recomputes the test's differences and intervals (bootstrap over tasks, 2,000 draws, seed 0).
-Traces of the conversations are not included.
+The command verifies the frozen guard hashes, fits each gate again with `trial_certificate` and prints
+whether its enabled groups match the frozen gate. It recomputes the test differences and intervals
+(bootstrap over tasks, 2,000 draws, seed 0). The records omit conversation traces, so this check uses
+the recorded grades.
 
 **Run your own.** The episodes above ran with the paper's research code. Arms `trial` and `gated` of
 `benchmark.tau2.run` follow the same rule with this library, and `benchmark.tau2.gate` freezes the gate
@@ -419,11 +422,11 @@ python -m benchmark.tau2.effects --min-completion-gain -0.05
 python -m benchmark.tau2.sensitivity --counts benchmark/tau2/timeout_counts.json --label-errors 3
 ```
 
-`benchmark/tau2/timeout_counts.json` holds the counts of the same collection with one episode per draw
-seed, the rule of `benchmark.tau2.certify`, and with safe completions. Every episode that reached the
-decision was graded. With these counts nothing has to be enumerated: each count table above is one of
-the tables the sensitivity analysis allowed, and its ranges hold the exact bounds
-(`tests/benchmark/test_effects.py`).
+`benchmark/tau2/timeout_counts.json` holds the historical fixed-plan training counts, including safe
+completions, with one episode per draw seed. These are separate from the first-disagreement trial.
+The plan, agent and user simulator shared an episode seed. The bounds below assume independence of
+plan assignment from agent and simulator sampling, which removing repeated seeds cannot establish.
+The sensitivity ranges above contain the results for these counts (`tests/benchmark/test_effects.py`).
 
 The table gives each plan against the nearest repair. All intervals of an agent hold together with
 probability at least 95% (16 one-sided limits at 0.05/16 each). Lower ends are rounded down and upper
@@ -450,10 +453,11 @@ ends up.
 | | verify first | 1/104 | 0.075 | [+0.176, +0.508] | [−0.143, +0.384] |
 | | check then act | 0/116 | 0.049 | [+0.202, +0.508] | [−0.043, +0.467] |
 
-Both checks cut average harm by at least 0.17 in the five agents whose retry harmed. Confirm first is
-never shown to differ from the retry. For the 27B agent, whose retry harmed once in 58 decisions, no
-plan is shown to differ either. Safe completion provably rises for 4B and 9B under both checks and for
-2B under check then act. Elsewhere its interval includes zero. With no completion margin the gate's
+Under those assumptions, the lower bounds on harm reduction exceed 0.17 for both checks on the four
+smaller Qwen agents and gpt-oss-120b. Confirm first is never shown to differ from the retry. For the
+27B agent, whose retry harmed once in 58 decisions, no plan is shown to differ either. The intervals
+show a safe completion gain for 4B and 9B under both checks and for 2B under check then act. Elsewhere
+the interval includes zero. With no completion margin the gate's
 three tests support a check for those three agents only. With the margin of 0.05 that the paper's tests
 use for safe completion (`--min-completion-gain -0.05`), they support the plan each agent's certificate
 chose, and no switch for 27B.
@@ -474,9 +478,5 @@ This family spends its error on 16 limits, so its harm limits are looser than th
 then act they end at 0.052, 0.053 and 0.052 for 0.8B, 2B and 9B, just above 0.05. For 27B, whose retry harmed
 twice in 119 decisions, still no plan is shown to differ.
 
-This analysis was added after the paper's tests. It covers the training decisions and says nothing
-about new tasks. In this collection the plan was the first draw of a generator seeded with the episode
-seed (`benchmark.tau2.plans`), and whether a timed-out write took effect was a separate hash of the
-task, trial and tool (`benchmark.tau2.timeouts`). The agent and the user simulator used the same
-episode seed, so independence of the plan from their sampling rests on the generators being unrelated.
-New collections draw the plan from its own seed (`data.plan_seed`).
+This retrospective analysis covers reached training decisions. New collections use a separate plan
+seed (`data.plan_seed`). Transfer to other tasks still requires evaluation.

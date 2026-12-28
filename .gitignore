@@ -10,3 +10,9 @@ payment_guard.json
 vendor/
 runs/
 artifacts/
+# Frozen, checksum-verified inputs for the offline telecom replay.
+!benchmark/tau2/llm_trial_data/artifacts/
+benchmark/tau2/llm_trial_data/artifacts/*
+!benchmark/tau2/llm_trial_data/artifacts/Qwen3.5-0.8B.json
+!benchmark/tau2/llm_trial_data/artifacts/Qwen3.5-4B.json
+!benchmark/tau2/llm_trial_data/artifacts/Qwen3.5-9B.json

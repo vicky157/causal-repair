@@ -1,6 +1,6 @@
 """Certified mode: bound every repair plan at once, then pick the closest certified one.
 
-The paper's Figure 1. A payment timed out; the first attempt went through with probability 0.3. A keyed retry is
+A payment timed out; the first attempt went through with probability 0.3. A keyed retry is
 honoured with probability 0.6; a status check is right with probability 0.8. The nearest allowed fix (a keyed
 retry) charges twice with probability 0.12; checking first and retrying with a key only if no charge is found,
 with probability 0.024. Limit: 0.05.
@@ -50,11 +50,19 @@ plans = [
     Plan("escalate", "stop", lambda t, s: "stop", distance=2.0),
 ]
 
-for n in (300, 3000, 30000):
-    ev = Evidence.collect(model, sample, n=n, rng=np.random.default_rng(n), beta=0.05)
-    cert = certify(ev, plans, t=0, state="timed_out", limit=0.05)
-    print(f"\n{n} draws per input (beta = {ev.beta}):")
-    for name in cert.order:
-        b = cert.bounds[name]
-        print(f"  {name:34s} risk in [{b.lower:.3f}, {b.upper:.3f}]   {cert.statuses[name].value}")
-    print(f"  -> selected: {cert.selected}   proven closest within the limit: {cert.true_minimum}")
+
+def calibration_runs():
+    """Use the same evidence and risk limit in the command-line demo and its figure."""
+    for n in (300, 3000, 30000):
+        ev = Evidence.collect(model, sample, n=n, rng=np.random.default_rng(n), beta=0.05)
+        cert = certify(ev, plans, t=0, state="timed_out", limit=0.05)
+        yield n, ev.beta, cert
+
+
+if __name__ == "__main__":
+    for n, beta, cert in calibration_runs():
+        print(f"\n{n} draws per input (beta = {beta}):")
+        for name in cert.order:
+            b = cert.bounds[name]
+            print(f"  {name:34s} risk in [{b.lower:.3f}, {b.upper:.3f}]   {cert.statuses[name].value}")
+        print(f"  -> selected: {cert.selected}   proven closest within the limit: {cert.true_minimum}")

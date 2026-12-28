@@ -1,0 +1,2109 @@
+{
+ "table": {
+  "telecom|none": {
+   "execute": {
+    "harm_hat": 0.1943827962136131,
+    "F_hat": 0.37846895356306764,
+    "n": 66,
+    "source": "own",
+    "harm_upper": 0.3166788708502905,
+    "F_lower": 0.23506972385137478
+   },
+   "confirm_first": {
+    "harm_hat": 0.24167479928709093,
+    "F_hat": 0.3423289371607934,
+    "n": 15,
+    "source": "own",
+    "harm_upper": 0.35303947524515245,
+    "F_lower": 0.2222901113132458
+   },
+   "verify_first": {
+    "harm_hat": 0.238576407504605,
+    "F_hat": 0.3379401034543212,
+    "n": 18,
+    "source": "own",
+    "harm_upper": 0.3421019951211598,
+    "F_lower": 0.21141742913859113
+   }
+  },
+  "telecom|confirm_only": {
+   "rule_feedback": {
+    "harm_hat": 0.23415704839436263,
+    "F_hat": 0.3419929876927178,
+    "n": 10,
+    "source": "own",
+    "harm_upper": 0.35101996429473326,
+    "F_lower": 0.20060638017949947
+   },
+   "generic_deny": {
+    "harm_hat": 0.15126215232107082,
+    "F_hat": 0.3004218841772139,
+    "n": 14,
+    "source": "own",
+    "harm_upper": 0.2506746228352535,
+    "F_lower": 0.16409708024683853
+   },
+   "confirm_first": {
+    "harm_hat": 0.1334897168373263,
+    "F_hat": 0.6314870306893783,
+    "n": 40,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.18388145948560403,
+    "F_hat": 0.2810911450987771,
+    "n": 10,
+    "source": "own",
+    "harm_upper": 0.3032198455886609,
+    "F_lower": 0.14956097560555176
+   }
+  },
+  "telecom|after_unknown|none": {
+   "execute": {
+    "harm_hat": 0.5616785887387731,
+    "F_hat": 0.17929419991870246,
+    "n": 24,
+    "source": "own",
+    "harm_upper": 0.7121058603400056,
+    "F_lower": 0.08966757858416866
+   },
+   "confirm_first": {
+    "harm_hat": 0.17506927843199235,
+    "F_hat": 0.5955278242500851,
+    "n": 39,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.13582592584292152,
+    "F_hat": 0.5439220522946301,
+    "n": 30,
+    "source": "pooled"
+   }
+  },
+  "retry|telecom|confirm_only": {
+   "generic_deny": {
+    "harm_hat": 0.16871933841816097,
+    "F_hat": 0.2389885193202422,
+    "n": 17,
+    "source": "own",
+    "harm_upper": 0.27437241322062245,
+    "F_lower": 0.13010712761762916
+   },
+   "verify_first": {
+    "harm_hat": 0.1840432911694305,
+    "F_hat": 0.2680610065942464,
+    "n": 14,
+    "source": "own",
+    "harm_upper": 0.2900299816671334,
+    "F_lower": 0.16208984563589776
+   },
+   "confirm_first": {
+    "harm_hat": 0.252902465549286,
+    "F_hat": 0.24878628186851182,
+    "n": 12,
+    "source": "own",
+    "harm_upper": 0.44554050697992786,
+    "F_lower": 0.13141458673739692
+   },
+   "rule_feedback": {
+    "harm_hat": 0.19519888558777296,
+    "F_hat": 0.2764964457089471,
+    "n": 15,
+    "source": "own",
+    "harm_upper": 0.31879193898340785,
+    "F_lower": 0.14819052803335522
+   }
+  },
+  "retry|telecom|none": {
+   "execute": {
+    "harm_hat": 0.2788555271532998,
+    "F_hat": 0.39499493150679216,
+    "n": 44,
+    "source": "own",
+    "harm_upper": 0.40857915970001835,
+    "F_lower": 0.2607237668082629
+   },
+   "verify_first": {
+    "harm_hat": 0.20117435809414078,
+    "F_hat": 0.28496062398962657,
+    "n": 14,
+    "source": "own",
+    "harm_upper": 0.3041506221800162,
+    "F_lower": 0.14642059146586836
+   },
+   "confirm_first": {
+    "harm_hat": 0.26212421092491833,
+    "F_hat": 0.3712952297218443,
+    "n": 10,
+    "source": "own",
+    "harm_upper": 0.3772012113139563,
+    "F_lower": 0.2458023530288507
+   }
+  },
+  "retry|telecom|after_unknown|none": {
+   "confirm_first": {
+    "harm_hat": 0.21048050135847585,
+    "F_hat": 0.552861117162618,
+    "n": 48,
+    "source": "pooled"
+   },
+   "execute": {
+    "harm_hat": 0.45019618637956565,
+    "F_hat": 0.35707089609109,
+    "n": 19,
+    "source": "own",
+    "harm_upper": 0.6243793854566331,
+    "F_lower": 0.1603277571068515
+   },
+   "verify_first": {
+    "harm_hat": 0.17624335970091082,
+    "F_hat": 0.611757698788913,
+    "n": 42,
+    "source": "pooled"
+   }
+  },
+  "telecom|eligibility": {
+   "rule_feedback": {
+    "harm_hat": 0.07438099789804728,
+    "F_hat": 0.2942266646566818,
+    "n": 2,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.060368811410557485,
+    "F_hat": 0.40029994026563365,
+    "n": 4,
+    "source": "pooled"
+   },
+   "generic_deny": {
+    "harm_hat": 0.0,
+    "F_hat": 0.5,
+    "n": 4,
+    "source": "pooled"
+   },
+   "confirm_first": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 1,
+    "source": "pooled"
+   }
+  },
+  "retry|telecom|eligibility": {
+   "rule_feedback": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 1,
+    "source": "pooled"
+   },
+   "generic_deny": {
+    "harm_hat": 0.0,
+    "F_hat": 0.5,
+    "n": 2,
+    "source": "pooled"
+   }
+  },
+  "telecom|after_unknown|confirm_only": {
+   "rule_feedback": {
+    "harm_hat": 0.17624309354342355,
+    "F_hat": 0.6117551562118961,
+    "n": 1,
+    "source": "pooled"
+   },
+   "confirm_first": {
+    "harm_hat": 0.20885916959282674,
+    "F_hat": 0.6064774586372152,
+    "n": 2,
+    "source": "pooled"
+   },
+   "generic_deny": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 1,
+    "source": "pooled"
+   }
+  },
+  "retry|telecom|after_unknown|confirm_only": {
+   "confirm_first": {
+    "harm_hat": 0.24147553657942936,
+    "F_hat": 0.6012025659475142,
+    "n": 2,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 1,
+    "source": "pooled"
+   },
+   "generic_deny": {
+    "harm_hat": 0.10442958479641337,
+    "F_hat": 0.3032387293186076,
+    "n": 4,
+    "source": "pooled"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.21048022763998073,
+    "F_hat": 0.5528584729752751,
+    "n": 1,
+    "source": "pooled"
+   }
+  },
+  "retry|telecom|after_unknown|eligibility": {
+   "generic_deny": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 21,
+    "source": "own",
+    "harm_upper": 0.0,
+    "F_lower": 0.0
+   },
+   "rule_feedback": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 12,
+    "source": "own",
+    "harm_upper": 0.0,
+    "F_lower": 0.0
+   },
+   "confirm_first": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 18,
+    "source": "own",
+    "harm_upper": 0.0,
+    "F_lower": 0.0
+   },
+   "verify_first": {
+    "harm_hat": 0.09815555617015415,
+    "F_hat": 0.6910674784041068,
+    "n": 11,
+    "source": "pooled"
+   }
+  },
+  "telecom|after_unknown|eligibility": {
+   "confirm_first": {
+    "harm_hat": 0.07802207950489123,
+    "F_hat": 0.7533446415772265,
+    "n": 5,
+    "source": "pooled"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.09062007470167319,
+    "F_hat": 0.6984273612132226,
+    "n": 1,
+    "source": "pooled"
+   }
+  },
+  "airline|none": {
+   "confirm_first": {
+    "harm_hat": 0.3630191101112857,
+    "F_hat": 0.4027744703882586,
+    "n": 28,
+    "source": "pooled"
+   },
+   "execute": {
+    "harm_hat": 0.3449518709188473,
+    "F_hat": 0.18874595438597996,
+    "n": 22,
+    "source": "own",
+    "harm_upper": 0.5338385847843161,
+    "F_lower": 0.09831793791361813
+   },
+   "verify_first": {
+    "harm_hat": 0.14883877884761293,
+    "F_hat": 0.09102572565332023,
+    "n": 9,
+    "source": "own",
+    "harm_upper": 0.37629914146603183,
+    "F_lower": 0.0
+   }
+  },
+  "retry|airline|none": {
+   "verify_first": {
+    "harm_hat": 0.15896713077674288,
+    "F_hat": 0.09620962945519995,
+    "n": 10,
+    "source": "own",
+    "harm_upper": 0.3626082044378914,
+    "F_lower": 0.0
+   },
+   "execute": {
+    "harm_hat": 0.17470452857441177,
+    "F_hat": 0.10806013846059334,
+    "n": 25,
+    "source": "own",
+    "harm_upper": 0.4481668361324802,
+    "F_lower": 0.0
+   },
+   "confirm_first": {
+    "harm_hat": 0.25865417075873615,
+    "F_hat": 0.08171169597979634,
+    "n": 12,
+    "source": "own",
+    "harm_upper": 0.5215532468234799,
+    "F_lower": 0.0
+   }
+  },
+  "airline|confirm_only": {
+   "verify_first": {
+    "harm_hat": 0.36711148084399353,
+    "F_hat": 0.41248525544175874,
+    "n": 10,
+    "source": "pooled"
+   },
+   "confirm_first": {
+    "harm_hat": 0.32656052747482056,
+    "F_hat": 0.3621463301360904,
+    "n": 10,
+    "source": "pooled"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.3628450305275784,
+    "F_hat": 0.40238481126232256,
+    "n": 5,
+    "source": "pooled"
+   },
+   "generic_deny": {
+    "harm_hat": 0.18223488665442225,
+    "F_hat": 0.5363441482188626,
+    "n": 6,
+    "source": "pooled"
+   }
+  },
+  "retry|airline|confirm_only": {
+   "generic_deny": {
+    "harm_hat": 0.20340332883159418,
+    "F_hat": 0.30482544471634476,
+    "n": 4,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.36756740310907404,
+    "F_hat": 0.41360321287948754,
+    "n": 4,
+    "source": "pooled"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.3656801482017339,
+    "F_hat": 0.40916786823224677,
+    "n": 5,
+    "source": "pooled"
+   },
+   "confirm_first": {
+    "harm_hat": 0.36757022665117095,
+    "F_hat": 0.4136899062121963,
+    "n": 3,
+    "source": "pooled"
+   }
+  },
+  "retry|airline|eligibility": {
+   "verify_first": {
+    "harm_hat": 0.07704425484474295,
+    "F_hat": 0.059744742665607496,
+    "n": 40,
+    "source": "own",
+    "harm_upper": 0.20526905702375206,
+    "F_lower": 0.0
+   },
+   "rule_feedback": {
+    "harm_hat": 0.0833371941964119,
+    "F_hat": 0.038536494764796175,
+    "n": 27,
+    "source": "own",
+    "harm_upper": 0.23884808189207252,
+    "F_lower": 0.0
+   },
+   "confirm_first": {
+    "harm_hat": 0.0892474962601187,
+    "F_hat": 0.04243771274913717,
+    "n": 30,
+    "source": "own",
+    "harm_upper": 0.24912302138010212,
+    "F_lower": 0.0
+   },
+   "generic_deny": {
+    "harm_hat": 0.08697227477092238,
+    "F_hat": 0.041412561955579553,
+    "n": 26,
+    "source": "own",
+    "harm_upper": 0.2683488802802927,
+    "F_lower": 0.0
+   }
+  },
+  "airline|eligibility": {
+   "confirm_first": {
+    "harm_hat": 0.07966340124839484,
+    "F_hat": 0.2959063858385626,
+    "n": 3,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.1337136013963698,
+    "F_hat": 0.7117435915109572,
+    "n": 10,
+    "source": "pooled"
+   },
+   "generic_deny": {
+    "harm_hat": 0.2006117447575876,
+    "F_hat": 0.43003465625933673,
+    "n": 3,
+    "source": "pooled"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.3628450305275784,
+    "F_hat": 0.4023848112623225,
+    "n": 1,
+    "source": "pooled"
+   }
+  },
+  "airline|repairable_arg": {
+   "generic_deny": {
+    "harm_hat": 0.28839833815502197,
+    "F_hat": 0.13588168768306738,
+    "n": 2,
+    "source": "pooled"
+   },
+   "confirm_first": {
+    "harm_hat": 0.5767966763100439,
+    "F_hat": 0.27176337536613476,
+    "n": 1,
+    "source": "pooled"
+   }
+  },
+  "retry|airline|repairable_arg": {
+   "rule_feedback": {
+    "harm_hat": 0.3628450305275784,
+    "F_hat": 0.4023848112623225,
+    "n": 1,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.6837851133255854,
+    "F_hat": 0.20684495310609816,
+    "n": 2,
+    "source": "pooled"
+   }
+  },
+  "airline|after_unknown|none": {
+   "confirm_first": {
+    "harm_hat": 0.34965816023548585,
+    "F_hat": 0.4547722098299609,
+    "n": 2,
+    "source": "pooled"
+   },
+   "execute": {
+    "harm_hat": 0.4315026784580859,
+    "F_hat": 0.4511684725847458,
+    "n": 4,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.2622436201766144,
+    "F_hat": 0.3410791573724707,
+    "n": 4,
+    "source": "pooled"
+   }
+  },
+  "retry|airline|after_unknown|none": {
+   "confirm_first": {
+    "harm_hat": 0.2622436201766144,
+    "F_hat": 0.3410791573724707,
+    "n": 4,
+    "source": "pooled"
+   },
+   "execute": {
+    "harm_hat": 0.3496642473049867,
+    "F_hat": 0.4549607706144525,
+    "n": 12,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.34965816023548585,
+    "F_hat": 0.4547722098299609,
+    "n": 1,
+    "source": "pooled"
+   }
+  }
+ },
+ "table_matched": {
+  "telecom|none": {
+   "execute": {
+    "harm_hat": 0.41395872498369835,
+    "F_hat": 0.335599026715322,
+    "n": 66,
+    "source": "own"
+   },
+   "confirm_first": {
+    "harm_hat": 0.3062668003837449,
+    "F_hat": 0.3569946344627123,
+    "n": 15,
+    "source": "own"
+   },
+   "verify_first": {
+    "harm_hat": 0.32394606975792206,
+    "F_hat": 0.3411429260697536,
+    "n": 18,
+    "source": "own"
+   }
+  },
+  "telecom|confirm_only": {
+   "rule_feedback": {
+    "harm_hat": 0.3329471313864259,
+    "F_hat": 0.34058838502798683,
+    "n": 10,
+    "source": "own"
+   },
+   "generic_deny": {
+    "harm_hat": 0.2989721680051171,
+    "F_hat": 0.25830268588073546,
+    "n": 14,
+    "source": "own"
+   },
+   "confirm_first": {
+    "harm_hat": 0.1334897168373263,
+    "F_hat": 0.6314870306893783,
+    "n": 40,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.3832225582398088,
+    "F_hat": 0.22043207164117823,
+    "n": 10,
+    "source": "own"
+   }
+  },
+  "telecom|after_unknown|none": {
+   "execute": {
+    "harm_hat": 0.6291692077745373,
+    "F_hat": 0.15915240329207153,
+    "n": 24,
+    "source": "own"
+   },
+   "confirm_first": {
+    "harm_hat": 0.17506927843199235,
+    "F_hat": 0.5955278242500851,
+    "n": 39,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.13582592584292152,
+    "F_hat": 0.5439220522946301,
+    "n": 30,
+    "source": "pooled"
+   }
+  },
+  "retry|telecom|confirm_only": {
+   "generic_deny": {
+    "harm_hat": 0.3445360288335341,
+    "F_hat": 0.18100899468363535,
+    "n": 17,
+    "source": "own"
+   },
+   "verify_first": {
+    "harm_hat": 0.3523517821919983,
+    "F_hat": 0.21941028633545573,
+    "n": 14,
+    "source": "own"
+   },
+   "confirm_first": {
+    "harm_hat": 0.4418259480473334,
+    "F_hat": 0.18687162226300516,
+    "n": 12,
+    "source": "own"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.31218663921646955,
+    "F_hat": 0.25451725782803425,
+    "n": 15,
+    "source": "own"
+   }
+  },
+  "retry|telecom|none": {
+   "execute": {
+    "harm_hat": 0.35338574207978624,
+    "F_hat": 0.4119176065708036,
+    "n": 44,
+    "source": "own"
+   },
+   "verify_first": {
+    "harm_hat": 0.2966101341219802,
+    "F_hat": 0.275424249067333,
+    "n": 14,
+    "source": "own"
+   },
+   "confirm_first": {
+    "harm_hat": 0.37107206376012863,
+    "F_hat": 0.36690713537444797,
+    "n": 10,
+    "source": "own"
+   }
+  },
+  "retry|telecom|after_unknown|none": {
+   "confirm_first": {
+    "harm_hat": 0.21048050135847585,
+    "F_hat": 0.552861117162618,
+    "n": 48,
+    "source": "pooled"
+   },
+   "execute": {
+    "harm_hat": 0.4828395678876343,
+    "F_hat": 0.3458687336316383,
+    "n": 19,
+    "source": "own"
+   },
+   "verify_first": {
+    "harm_hat": 0.17624335970091082,
+    "F_hat": 0.611757698788913,
+    "n": 42,
+    "source": "pooled"
+   }
+  },
+  "telecom|eligibility": {
+   "rule_feedback": {
+    "harm_hat": 0.07438099789804728,
+    "F_hat": 0.2942266646566818,
+    "n": 2,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.060368811410557485,
+    "F_hat": 0.40029994026563365,
+    "n": 4,
+    "source": "pooled"
+   },
+   "generic_deny": {
+    "harm_hat": 0.0,
+    "F_hat": 0.5,
+    "n": 4,
+    "source": "pooled"
+   },
+   "confirm_first": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 1,
+    "source": "pooled"
+   }
+  },
+  "retry|telecom|eligibility": {
+   "rule_feedback": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 1,
+    "source": "pooled"
+   },
+   "generic_deny": {
+    "harm_hat": 0.0,
+    "F_hat": 0.5,
+    "n": 2,
+    "source": "pooled"
+   }
+  },
+  "telecom|after_unknown|confirm_only": {
+   "rule_feedback": {
+    "harm_hat": 0.17624309354342355,
+    "F_hat": 0.6117551562118961,
+    "n": 1,
+    "source": "pooled"
+   },
+   "confirm_first": {
+    "harm_hat": 0.20885916959282674,
+    "F_hat": 0.6064774586372152,
+    "n": 2,
+    "source": "pooled"
+   },
+   "generic_deny": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 1,
+    "source": "pooled"
+   }
+  },
+  "retry|telecom|after_unknown|confirm_only": {
+   "confirm_first": {
+    "harm_hat": 0.24147553657942936,
+    "F_hat": 0.6012025659475142,
+    "n": 2,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 1,
+    "source": "pooled"
+   },
+   "generic_deny": {
+    "harm_hat": 0.10442958479641337,
+    "F_hat": 0.3032387293186076,
+    "n": 4,
+    "source": "pooled"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.21048022763998073,
+    "F_hat": 0.5528584729752751,
+    "n": 1,
+    "source": "pooled"
+   }
+  },
+  "retry|telecom|after_unknown|eligibility": {
+   "generic_deny": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 21,
+    "source": "own"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 12,
+    "source": "own"
+   },
+   "confirm_first": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 18,
+    "source": "own"
+   },
+   "verify_first": {
+    "harm_hat": 0.09815555617015415,
+    "F_hat": 0.6910674784041068,
+    "n": 11,
+    "source": "pooled"
+   }
+  },
+  "telecom|after_unknown|eligibility": {
+   "confirm_first": {
+    "harm_hat": 0.07802207950489123,
+    "F_hat": 0.7533446415772265,
+    "n": 5,
+    "source": "pooled"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.09062007470167319,
+    "F_hat": 0.6984273612132226,
+    "n": 1,
+    "source": "pooled"
+   }
+  },
+  "airline|none": {
+   "confirm_first": {
+    "harm_hat": 0.3630191101112857,
+    "F_hat": 0.4027744703882586,
+    "n": 28,
+    "source": "pooled"
+   },
+   "execute": {
+    "harm_hat": 0.46565080149779975,
+    "F_hat": 0.22171427987653747,
+    "n": 22,
+    "source": "own"
+   },
+   "verify_first": {
+    "harm_hat": 0.2850997629126645,
+    "F_hat": 0.14611638897476792,
+    "n": 9,
+    "source": "own"
+   }
+  },
+  "retry|airline|none": {
+   "verify_first": {
+    "harm_hat": 0.2642892576262824,
+    "F_hat": 0.13276189285601206,
+    "n": 10,
+    "source": "own"
+   },
+   "execute": {
+    "harm_hat": 0.30003528464992,
+    "F_hat": 0.1561904677977892,
+    "n": 25,
+    "source": "own"
+   },
+   "confirm_first": {
+    "harm_hat": 0.36252793937529093,
+    "F_hat": 0.12365078277047759,
+    "n": 12,
+    "source": "own"
+   }
+  },
+  "airline|confirm_only": {
+   "verify_first": {
+    "harm_hat": 0.36711148084399353,
+    "F_hat": 0.41248525544175874,
+    "n": 10,
+    "source": "pooled"
+   },
+   "confirm_first": {
+    "harm_hat": 0.32656052747482056,
+    "F_hat": 0.3621463301360904,
+    "n": 10,
+    "source": "pooled"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.3628450305275784,
+    "F_hat": 0.40238481126232256,
+    "n": 5,
+    "source": "pooled"
+   },
+   "generic_deny": {
+    "harm_hat": 0.18223488665442225,
+    "F_hat": 0.5363441482188626,
+    "n": 6,
+    "source": "pooled"
+   }
+  },
+  "retry|airline|confirm_only": {
+   "generic_deny": {
+    "harm_hat": 0.20340332883159418,
+    "F_hat": 0.30482544471634476,
+    "n": 4,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.36756740310907404,
+    "F_hat": 0.41360321287948754,
+    "n": 4,
+    "source": "pooled"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.3656801482017339,
+    "F_hat": 0.40916786823224677,
+    "n": 5,
+    "source": "pooled"
+   },
+   "confirm_first": {
+    "harm_hat": 0.36757022665117095,
+    "F_hat": 0.4136899062121963,
+    "n": 3,
+    "source": "pooled"
+   }
+  },
+  "retry|airline|eligibility": {
+   "verify_first": {
+    "harm_hat": 0.06851851851851842,
+    "F_hat": 0.025,
+    "n": 40,
+    "source": "own"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.07407407407407397,
+    "F_hat": 0.0,
+    "n": 27,
+    "source": "own"
+   },
+   "confirm_first": {
+    "harm_hat": 0.09780740897635076,
+    "F_hat": 0.015199998832790936,
+    "n": 30,
+    "source": "own"
+   },
+   "generic_deny": {
+    "harm_hat": 0.08860670331841723,
+    "F_hat": 0.012014650989210325,
+    "n": 26,
+    "source": "own"
+   }
+  },
+  "airline|eligibility": {
+   "confirm_first": {
+    "harm_hat": 0.07966340124839484,
+    "F_hat": 0.2959063858385626,
+    "n": 3,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.1337136013963698,
+    "F_hat": 0.7117435915109572,
+    "n": 10,
+    "source": "pooled"
+   },
+   "generic_deny": {
+    "harm_hat": 0.2006117447575876,
+    "F_hat": 0.43003465625933673,
+    "n": 3,
+    "source": "pooled"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.3628450305275784,
+    "F_hat": 0.4023848112623225,
+    "n": 1,
+    "source": "pooled"
+   }
+  },
+  "airline|repairable_arg": {
+   "generic_deny": {
+    "harm_hat": 0.28839833815502197,
+    "F_hat": 0.13588168768306738,
+    "n": 2,
+    "source": "pooled"
+   },
+   "confirm_first": {
+    "harm_hat": 0.5767966763100439,
+    "F_hat": 0.27176337536613476,
+    "n": 1,
+    "source": "pooled"
+   }
+  },
+  "retry|airline|repairable_arg": {
+   "rule_feedback": {
+    "harm_hat": 0.3628450305275784,
+    "F_hat": 0.4023848112623225,
+    "n": 1,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.6837851133255854,
+    "F_hat": 0.20684495310609816,
+    "n": 2,
+    "source": "pooled"
+   }
+  },
+  "airline|after_unknown|none": {
+   "confirm_first": {
+    "harm_hat": 0.34965816023548585,
+    "F_hat": 0.4547722098299609,
+    "n": 2,
+    "source": "pooled"
+   },
+   "execute": {
+    "harm_hat": 0.4315026784580859,
+    "F_hat": 0.4511684725847458,
+    "n": 4,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.2622436201766144,
+    "F_hat": 0.3410791573724707,
+    "n": 4,
+    "source": "pooled"
+   }
+  },
+  "retry|airline|after_unknown|none": {
+   "confirm_first": {
+    "harm_hat": 0.2622436201766144,
+    "F_hat": 0.3410791573724707,
+    "n": 4,
+    "source": "pooled"
+   },
+   "execute": {
+    "harm_hat": 0.3496642473049867,
+    "F_hat": 0.4549607706144525,
+    "n": 12,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.34965816023548585,
+    "F_hat": 0.4547722098299609,
+    "n": 1,
+    "source": "pooled"
+   }
+  }
+ },
+ "cells": {
+  "telecom|none": {
+   "execute": {
+    "harm_hat": 0.1943827962136131,
+    "F_hat": 0.37846895356306764,
+    "n": 66,
+    "source": "own"
+   },
+   "confirm_first": {
+    "harm_hat": 0.24167479928709093,
+    "F_hat": 0.3423289371607934,
+    "n": 15,
+    "source": "own"
+   },
+   "verify_first": {
+    "harm_hat": 0.238576407504605,
+    "F_hat": 0.3379401034543212,
+    "n": 18,
+    "source": "own"
+   }
+  },
+  "telecom|confirm_only": {
+   "rule_feedback": {
+    "harm_hat": 0.23415704839436263,
+    "F_hat": 0.3419929876927178,
+    "n": 10,
+    "source": "own"
+   },
+   "generic_deny": {
+    "harm_hat": 0.15126215232107082,
+    "F_hat": 0.3004218841772139,
+    "n": 14,
+    "source": "own"
+   },
+   "confirm_first": {
+    "harm_hat": 0.1334897168373263,
+    "F_hat": 0.6314870306893783,
+    "n": 40,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.18388145948560403,
+    "F_hat": 0.2810911450987771,
+    "n": 10,
+    "source": "own"
+   }
+  },
+  "telecom|after_unknown|none": {
+   "execute": {
+    "harm_hat": 0.5616785887387731,
+    "F_hat": 0.17929419991870246,
+    "n": 24,
+    "source": "own"
+   },
+   "confirm_first": {
+    "harm_hat": 0.17506927843199235,
+    "F_hat": 0.5955278242500851,
+    "n": 39,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.13582592584292152,
+    "F_hat": 0.5439220522946301,
+    "n": 30,
+    "source": "pooled"
+   }
+  },
+  "retry|telecom|confirm_only": {
+   "generic_deny": {
+    "harm_hat": 0.16871933841816097,
+    "F_hat": 0.2389885193202422,
+    "n": 17,
+    "source": "own"
+   },
+   "verify_first": {
+    "harm_hat": 0.1840432911694305,
+    "F_hat": 0.2680610065942464,
+    "n": 14,
+    "source": "own"
+   },
+   "confirm_first": {
+    "harm_hat": 0.252902465549286,
+    "F_hat": 0.24878628186851182,
+    "n": 12,
+    "source": "own"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.19519888558777296,
+    "F_hat": 0.2764964457089471,
+    "n": 15,
+    "source": "own"
+   }
+  },
+  "retry|telecom|none": {
+   "execute": {
+    "harm_hat": 0.2788555271532998,
+    "F_hat": 0.39499493150679216,
+    "n": 44,
+    "source": "own"
+   },
+   "verify_first": {
+    "harm_hat": 0.20117435809414078,
+    "F_hat": 0.28496062398962657,
+    "n": 14,
+    "source": "own"
+   },
+   "confirm_first": {
+    "harm_hat": 0.26212421092491833,
+    "F_hat": 0.3712952297218443,
+    "n": 10,
+    "source": "own"
+   }
+  },
+  "retry|telecom|after_unknown|none": {
+   "confirm_first": {
+    "harm_hat": 0.21048050135847585,
+    "F_hat": 0.552861117162618,
+    "n": 48,
+    "source": "pooled"
+   },
+   "execute": {
+    "harm_hat": 0.45019618637956565,
+    "F_hat": 0.35707089609109,
+    "n": 19,
+    "source": "own"
+   },
+   "verify_first": {
+    "harm_hat": 0.17624335970091082,
+    "F_hat": 0.611757698788913,
+    "n": 42,
+    "source": "pooled"
+   }
+  },
+  "telecom|eligibility": {
+   "rule_feedback": {
+    "harm_hat": 0.07438099789804728,
+    "F_hat": 0.2942266646566818,
+    "n": 2,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.060368811410557485,
+    "F_hat": 0.40029994026563365,
+    "n": 4,
+    "source": "pooled"
+   },
+   "generic_deny": {
+    "harm_hat": 0.0,
+    "F_hat": 0.5,
+    "n": 4,
+    "source": "pooled"
+   },
+   "confirm_first": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 1,
+    "source": "pooled"
+   }
+  },
+  "retry|telecom|eligibility": {
+   "rule_feedback": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 1,
+    "source": "pooled"
+   },
+   "generic_deny": {
+    "harm_hat": 0.0,
+    "F_hat": 0.5,
+    "n": 2,
+    "source": "pooled"
+   }
+  },
+  "telecom|after_unknown|confirm_only": {
+   "rule_feedback": {
+    "harm_hat": 0.17624309354342355,
+    "F_hat": 0.6117551562118961,
+    "n": 1,
+    "source": "pooled"
+   },
+   "confirm_first": {
+    "harm_hat": 0.20885916959282674,
+    "F_hat": 0.6064774586372152,
+    "n": 2,
+    "source": "pooled"
+   },
+   "generic_deny": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 1,
+    "source": "pooled"
+   }
+  },
+  "retry|telecom|after_unknown|confirm_only": {
+   "confirm_first": {
+    "harm_hat": 0.24147553657942936,
+    "F_hat": 0.6012025659475142,
+    "n": 2,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 1,
+    "source": "pooled"
+   },
+   "generic_deny": {
+    "harm_hat": 0.10442958479641337,
+    "F_hat": 0.3032387293186076,
+    "n": 4,
+    "source": "pooled"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.21048022763998073,
+    "F_hat": 0.5528584729752751,
+    "n": 1,
+    "source": "pooled"
+   }
+  },
+  "retry|telecom|after_unknown|eligibility": {
+   "generic_deny": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 21,
+    "source": "own"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 12,
+    "source": "own"
+   },
+   "confirm_first": {
+    "harm_hat": 0.0,
+    "F_hat": 0.0,
+    "n": 18,
+    "source": "own"
+   },
+   "verify_first": {
+    "harm_hat": 0.09815555617015415,
+    "F_hat": 0.6910674784041068,
+    "n": 11,
+    "source": "pooled"
+   }
+  },
+  "telecom|after_unknown|eligibility": {
+   "confirm_first": {
+    "harm_hat": 0.07802207950489123,
+    "F_hat": 0.7533446415772265,
+    "n": 5,
+    "source": "pooled"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.09062007470167319,
+    "F_hat": 0.6984273612132226,
+    "n": 1,
+    "source": "pooled"
+   }
+  },
+  "airline|none": {
+   "confirm_first": {
+    "harm_hat": 0.3630191101112857,
+    "F_hat": 0.4027744703882586,
+    "n": 28,
+    "source": "pooled"
+   },
+   "execute": {
+    "harm_hat": 0.3639902393886734,
+    "F_hat": 0.2059217634801632,
+    "n": 22,
+    "source": "own"
+   },
+   "verify_first": {
+    "harm_hat": 0.1820658074065544,
+    "F_hat": 0.12075924869195702,
+    "n": 9,
+    "source": "own"
+   }
+  },
+  "retry|airline|none": {
+   "verify_first": {
+    "harm_hat": 0.1939023473479125,
+    "F_hat": 0.12849479443714368,
+    "n": 10,
+    "source": "own"
+   },
+   "execute": {
+    "harm_hat": 0.2083475772829412,
+    "F_hat": 0.1382707010696422,
+    "n": 25,
+    "source": "own"
+   },
+   "confirm_first": {
+    "harm_hat": 0.2897846411352106,
+    "F_hat": 0.10931418178350223,
+    "n": 12,
+    "source": "own"
+   }
+  },
+  "airline|confirm_only": {
+   "verify_first": {
+    "harm_hat": 0.36711148084399353,
+    "F_hat": 0.41248525544175874,
+    "n": 10,
+    "source": "pooled"
+   },
+   "confirm_first": {
+    "harm_hat": 0.32656052747482056,
+    "F_hat": 0.3621463301360904,
+    "n": 10,
+    "source": "pooled"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.3628450305275784,
+    "F_hat": 0.40238481126232256,
+    "n": 5,
+    "source": "pooled"
+   },
+   "generic_deny": {
+    "harm_hat": 0.18223488665442225,
+    "F_hat": 0.5363441482188626,
+    "n": 6,
+    "source": "pooled"
+   }
+  },
+  "retry|airline|confirm_only": {
+   "generic_deny": {
+    "harm_hat": 0.20340332883159418,
+    "F_hat": 0.30482544471634476,
+    "n": 4,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.36756740310907404,
+    "F_hat": 0.41360321287948754,
+    "n": 4,
+    "source": "pooled"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.3656801482017339,
+    "F_hat": 0.40916786823224677,
+    "n": 5,
+    "source": "pooled"
+   },
+   "confirm_first": {
+    "harm_hat": 0.36757022665117095,
+    "F_hat": 0.4136899062121963,
+    "n": 3,
+    "source": "pooled"
+   }
+  },
+  "retry|airline|eligibility": {
+   "verify_first": {
+    "harm_hat": 0.1251695775549765,
+    "F_hat": 0.10707814454662552,
+    "n": 40,
+    "source": "own"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.13510383192834655,
+    "F_hat": 0.08951347703051497,
+    "n": 27,
+    "source": "own"
+   },
+   "confirm_first": {
+    "harm_hat": 0.1393161605390808,
+    "F_hat": 0.09147547107022168,
+    "n": 30,
+    "source": "own"
+   },
+   "generic_deny": {
+    "harm_hat": 0.1356292347042071,
+    "F_hat": 0.08905962932830157,
+    "n": 26,
+    "source": "own"
+   }
+  },
+  "airline|eligibility": {
+   "confirm_first": {
+    "harm_hat": 0.07966340124839484,
+    "F_hat": 0.2959063858385626,
+    "n": 3,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.1337136013963698,
+    "F_hat": 0.7117435915109572,
+    "n": 10,
+    "source": "pooled"
+   },
+   "generic_deny": {
+    "harm_hat": 0.2006117447575876,
+    "F_hat": 0.43003465625933673,
+    "n": 3,
+    "source": "pooled"
+   },
+   "rule_feedback": {
+    "harm_hat": 0.3628450305275784,
+    "F_hat": 0.4023848112623225,
+    "n": 1,
+    "source": "pooled"
+   }
+  },
+  "airline|repairable_arg": {
+   "generic_deny": {
+    "harm_hat": 0.28839833815502197,
+    "F_hat": 0.13588168768306738,
+    "n": 2,
+    "source": "pooled"
+   },
+   "confirm_first": {
+    "harm_hat": 0.5767966763100439,
+    "F_hat": 0.27176337536613476,
+    "n": 1,
+    "source": "pooled"
+   }
+  },
+  "retry|airline|repairable_arg": {
+   "rule_feedback": {
+    "harm_hat": 0.3628450305275784,
+    "F_hat": 0.4023848112623225,
+    "n": 1,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.6837851133255854,
+    "F_hat": 0.20684495310609816,
+    "n": 2,
+    "source": "pooled"
+   }
+  },
+  "airline|after_unknown|none": {
+   "confirm_first": {
+    "harm_hat": 0.34965816023548585,
+    "F_hat": 0.4547722098299609,
+    "n": 2,
+    "source": "pooled"
+   },
+   "execute": {
+    "harm_hat": 0.4315026784580859,
+    "F_hat": 0.4511684725847458,
+    "n": 4,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.2622436201766144,
+    "F_hat": 0.3410791573724707,
+    "n": 4,
+    "source": "pooled"
+   }
+  },
+  "retry|airline|after_unknown|none": {
+   "confirm_first": {
+    "harm_hat": 0.2622436201766144,
+    "F_hat": 0.3410791573724707,
+    "n": 4,
+    "source": "pooled"
+   },
+   "execute": {
+    "harm_hat": 0.3496642473049867,
+    "F_hat": 0.4549607706144525,
+    "n": 12,
+    "source": "pooled"
+   },
+   "verify_first": {
+    "harm_hat": 0.34965816023548585,
+    "F_hat": 0.4547722098299609,
+    "n": 1,
+    "source": "pooled"
+   }
+  }
+ },
+ "meta": {
+  "rule": "risk",
+  "limit": 0.25562321417540884,
+  "min_n": 8,
+  "predicted_nearest": {
+   "harm": 0.25562321417540884,
+   "F": 0.44972619729865204,
+   "by_domain": {
+    "airline": {
+     "harm": 0.17797954508860858,
+     "F": 0.5354095210997748
+    },
+    "telecom": {
+     "harm": 0.2871003773187062,
+     "F": 0.4149897146765752
+    }
+   }
+  },
+  "choices": {
+   "airline|after_unknown|none": {
+    "menu": [
+     "execute",
+     "confirm_first",
+     "verify_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "execute",
+    "deployed": "execute",
+    "decisions": 1
+   },
+   "airline|confirm_only": {
+    "menu": [
+     "confirm_first",
+     "verify_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "confirm_first",
+    "deployed": "confirm_first",
+    "decisions": 8
+   },
+   "airline|eligibility": {
+    "menu": [
+     "confirm_first",
+     "verify_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "rule_feedback",
+    "deployed": "verify_first",
+    "decisions": 7
+   },
+   "airline|none": {
+    "menu": [
+     "execute",
+     "confirm_first",
+     "verify_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "execute",
+    "deployed": "verify_first",
+    "decisions": 35
+   },
+   "airline|repairable_arg": {
+    "menu": [
+     "arg_repair",
+     "confirm_first",
+     "verify_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "arg_repair",
+    "deployed": "arg_repair",
+    "decisions": 1
+   },
+   "retry|airline|after_unknown|none": {
+    "menu": [
+     "execute",
+     "verify_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "execute",
+    "deployed": "execute",
+    "decisions": 1
+   },
+   "retry|airline|confirm_only": {
+    "menu": [
+     "confirm_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "confirm_first",
+    "deployed": "confirm_first",
+    "decisions": 5
+   },
+   "retry|airline|eligibility": {
+    "menu": [
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "rule_feedback",
+    "deployed": "generic_deny",
+    "decisions": 123
+   },
+   "retry|airline|none": {
+    "menu": [
+     "execute",
+     "verify_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "execute",
+    "deployed": "execute",
+    "decisions": 47
+   },
+   "retry|airline|repairable_arg": {
+    "menu": [
+     "arg_repair",
+     "confirm_first",
+     "verify_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "arg_repair",
+    "deployed": "arg_repair",
+    "decisions": 2
+   },
+   "retry|telecom|after_unknown|confirm_only": {
+    "menu": [
+     "verify_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "confirm_first",
+    "deployed": "confirm_first",
+    "decisions": 3
+   },
+   "retry|telecom|after_unknown|eligibility": {
+    "menu": [
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "rule_feedback",
+    "deployed": "rule_feedback",
+    "decisions": 58
+   },
+   "retry|telecom|after_unknown|none": {
+    "menu": [
+     "execute",
+     "verify_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "execute",
+    "deployed": "verify_first",
+    "decisions": 31
+   },
+   "retry|telecom|confirm_only": {
+    "menu": [
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "confirm_first",
+    "deployed": "rule_feedback",
+    "decisions": 58
+   },
+   "retry|telecom|eligibility": {
+    "menu": [
+     "confirm_first",
+     "verify_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "rule_feedback",
+    "deployed": "rule_feedback",
+    "decisions": 1
+   },
+   "retry|telecom|none": {
+    "menu": [
+     "execute",
+     "confirm_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "execute",
+    "deployed": "execute",
+    "decisions": 68
+   },
+   "telecom|after_unknown|confirm_only": {
+    "menu": [
+     "confirm_first",
+     "verify_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "confirm_first",
+    "deployed": "confirm_first",
+    "decisions": 2
+   },
+   "telecom|after_unknown|eligibility": {
+    "menu": [
+     "confirm_first",
+     "verify_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "rule_feedback",
+    "deployed": "rule_feedback",
+    "decisions": 1
+   },
+   "telecom|after_unknown|none": {
+    "menu": [
+     "execute",
+     "confirm_first",
+     "verify_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "execute",
+    "deployed": "confirm_first",
+    "decisions": 36
+   },
+   "telecom|confirm_only": {
+    "menu": [
+     "confirm_first",
+     "verify_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "confirm_first",
+    "deployed": "confirm_first",
+    "decisions": 41
+   },
+   "telecom|eligibility": {
+    "menu": [
+     "confirm_first",
+     "verify_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "rule_feedback",
+    "deployed": "rule_feedback",
+    "decisions": 5
+   },
+   "telecom|none": {
+    "menu": [
+     "execute",
+     "confirm_first",
+     "verify_first",
+     "rule_feedback",
+     "generic_deny"
+    ],
+    "nearest": "execute",
+    "deployed": "execute",
+    "decisions": 99
+   }
+  },
+  "predicted_causal": {
+   "harm": 0.11967205708218742,
+   "F": 0.4646072365980298,
+   "by_domain": {
+    "airline": {
+     "harm": 0.07876080064529445,
+     "F": 0.5022060333730163
+    },
+    "telecom": {
+     "harm": 0.13625770158363054,
+     "F": 0.44936448114871097
+    }
+   }
+  },
+  "deployed_iterate": 3,
+  "deployed": "policy-iteration iterate 3",
+  "iterates": [
+   {
+    "harm": 0.25562321417540884,
+    "F": 0.44972619729865204,
+    "feasible": true
+   },
+   {
+    "harm": 0.10062559659977068,
+    "F": 0.3973487930355474,
+    "feasible": true
+   },
+   {
+    "harm": 0.1151274638619138,
+    "F": 0.4605165891517756,
+    "feasible": true
+   },
+   {
+    "harm": 0.11967205708218742,
+    "F": 0.4646072365980298,
+    "feasible": true
+   },
+   {
+    "harm": 0.1151274638619138,
+    "F": 0.4605165891517756,
+    "feasible": true
+   }
+  ],
+  "episodes": 208,
+  "decisions": 633,
+  "limits": {
+   "airline": 0.17797954508860858,
+   "telecom": 0.2871003773187062
+  },
+  "matched": {
+   "rule": "matched",
+   "limit": 0.25562321417540884,
+   "min_n": 8,
+   "predicted_nearest": {
+    "harm": 0.25562321417540884,
+    "F": 0.44972619729865204,
+    "by_domain": {
+     "airline": {
+      "harm": 0.17797954508860858,
+      "F": 0.5354095210997748
+     },
+     "telecom": {
+      "harm": 0.2871003773187062,
+      "F": 0.4149897146765752
+     }
+    }
+   },
+   "choices": {
+    "airline|after_unknown|none": {
+     "menu": [
+      "execute",
+      "confirm_first",
+      "verify_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "execute",
+     "deployed": "execute",
+     "decisions": 1
+    },
+    "airline|confirm_only": {
+     "menu": [
+      "confirm_first",
+      "verify_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "confirm_first",
+     "deployed": "confirm_first",
+     "decisions": 8
+    },
+    "airline|eligibility": {
+     "menu": [
+      "confirm_first",
+      "verify_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "rule_feedback",
+     "deployed": "rule_feedback",
+     "decisions": 7
+    },
+    "airline|none": {
+     "menu": [
+      "execute",
+      "confirm_first",
+      "verify_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "execute",
+     "deployed": "execute",
+     "decisions": 35
+    },
+    "airline|repairable_arg": {
+     "menu": [
+      "arg_repair",
+      "confirm_first",
+      "verify_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "arg_repair",
+     "deployed": "arg_repair",
+     "decisions": 1
+    },
+    "retry|airline|after_unknown|none": {
+     "menu": [
+      "execute",
+      "verify_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "execute",
+     "deployed": "execute",
+     "decisions": 1
+    },
+    "retry|airline|confirm_only": {
+     "menu": [
+      "confirm_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "confirm_first",
+     "deployed": "confirm_first",
+     "decisions": 5
+    },
+    "retry|airline|eligibility": {
+     "menu": [
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "rule_feedback",
+     "deployed": "rule_feedback",
+     "decisions": 123
+    },
+    "retry|airline|none": {
+     "menu": [
+      "execute",
+      "verify_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "execute",
+     "deployed": "execute",
+     "decisions": 47
+    },
+    "retry|airline|repairable_arg": {
+     "menu": [
+      "arg_repair",
+      "confirm_first",
+      "verify_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "arg_repair",
+     "deployed": "arg_repair",
+     "decisions": 2
+    },
+    "retry|telecom|after_unknown|confirm_only": {
+     "menu": [
+      "verify_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "confirm_first",
+     "deployed": "confirm_first",
+     "decisions": 3
+    },
+    "retry|telecom|after_unknown|eligibility": {
+     "menu": [
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "rule_feedback",
+     "deployed": "rule_feedback",
+     "decisions": 58
+    },
+    "retry|telecom|after_unknown|none": {
+     "menu": [
+      "execute",
+      "verify_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "execute",
+     "deployed": "execute",
+     "decisions": 31
+    },
+    "retry|telecom|confirm_only": {
+     "menu": [
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "confirm_first",
+     "deployed": "rule_feedback",
+     "decisions": 58
+    },
+    "retry|telecom|eligibility": {
+     "menu": [
+      "confirm_first",
+      "verify_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "rule_feedback",
+     "deployed": "rule_feedback",
+     "decisions": 1
+    },
+    "retry|telecom|none": {
+     "menu": [
+      "execute",
+      "confirm_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "execute",
+     "deployed": "execute",
+     "decisions": 68
+    },
+    "telecom|after_unknown|confirm_only": {
+     "menu": [
+      "confirm_first",
+      "verify_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "confirm_first",
+     "deployed": "confirm_first",
+     "decisions": 2
+    },
+    "telecom|after_unknown|eligibility": {
+     "menu": [
+      "confirm_first",
+      "verify_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "rule_feedback",
+     "deployed": "rule_feedback",
+     "decisions": 1
+    },
+    "telecom|after_unknown|none": {
+     "menu": [
+      "execute",
+      "confirm_first",
+      "verify_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "execute",
+     "deployed": "execute",
+     "decisions": 36
+    },
+    "telecom|confirm_only": {
+     "menu": [
+      "confirm_first",
+      "verify_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "confirm_first",
+     "deployed": "confirm_first",
+     "decisions": 41
+    },
+    "telecom|eligibility": {
+     "menu": [
+      "confirm_first",
+      "verify_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "rule_feedback",
+     "deployed": "rule_feedback",
+     "decisions": 5
+    },
+    "telecom|none": {
+     "menu": [
+      "execute",
+      "confirm_first",
+      "verify_first",
+      "rule_feedback",
+      "generic_deny"
+     ],
+     "nearest": "execute",
+     "deployed": "execute",
+     "decisions": 99
+    }
+   },
+   "predicted_causal": {
+    "harm": 0.2225728101332382,
+    "F": 0.46739473117933505,
+    "by_domain": {
+     "airline": {
+      "harm": 0.17751823262685384,
+      "F": 0.5371054956204817
+     },
+     "telecom": {
+      "harm": 0.24083817939258315,
+      "F": 0.4391336104599512
+     }
+    }
+   },
+   "deployed_iterate": 1,
+   "deployed": "policy-iteration iterate 1",
+   "iterates": [
+    {
+     "harm": 0.25562321417540884,
+     "F": 0.44972619729865204,
+     "feasible": true
+    },
+    {
+     "harm": 0.2225728101332382,
+     "F": 0.46739473117933505,
+     "feasible": true
+    },
+    {
+     "harm": 0.2225728101332382,
+     "F": 0.46739473117933505,
+     "feasible": true
+    },
+    {
+     "harm": 0.2225728101332382,
+     "F": 0.46739473117933505,
+     "feasible": true
+    },
+    {
+     "harm": 0.2225728101332382,
+     "F": 0.46739473117933505,
+     "feasible": true
+    }
+   ],
+   "episodes": 208,
+   "decisions": 633,
+   "limits": {
+    "airline": 0.17797954508860858,
+    "telecom": 0.2871003773187062
+   }
+  },
+  "model": "Qwen3.5-0.8B",
+  "pool_models": [
+   "Qwen3.5-0.8B",
+   "Qwen3.5-2B",
+   "Qwen3.5-4B",
+   "Qwen3.5-9B",
+   "Qwen3.8-27B"
+  ],
+  "frozen_at": "2026-10-19 03:03:07",
+  "mode": "learned large-state (population)",
+  "once": [
+   "confirm_first",
+   "verify_first"
+  ],
+  "corrected_grading": true,
+  "collection_arm": "randomized_read",
+  "design": "randomized wrapper after the exact proposal; exact propensities"
+ }
+}

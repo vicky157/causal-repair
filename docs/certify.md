@@ -186,7 +186,13 @@ Some environments cannot be reset into a finite model: an open-ended benchmark w
 traffic. You can still certify the options at **one decision that recurs**, such as the first repeat of a write
 whose call timed out. Collect episodes in which the guard draws one option uniformly at the episode's first such
 decision and applies it whenever the decision comes back in that episode. For each option, count the episodes that
-drew it and how many of them ended in harm.
+drew it and how many of them ended in harm. The target is each option's **average risk across all episodes
+that reached this decision**. Choosing a different option for each individual history needs separate evidence.
+
+The example uses historical gpt-oss-120b counts from τ²-bench telecom. Of 452 reached episodes, nine repeated
+an earlier draw seed. Keeping one episode per seed leaves 443. The plan, agent and user simulator shared an
+episode seed. Removing repeated draws cannot establish independence from agent and simulator sampling.
+**All historical fixed-plan bounds on this page assume that independence.**
 
 ```python
 from causalrepair.certify import decision_certificate
@@ -214,20 +220,18 @@ verify    1/104 design-valid 0.064  certified
 check     0/116 design-valid 0.046  certified
 ```
 
-These counts come from a randomized collection with gpt-oss-120b at the timeout decision of τ²-bench telecom
-(`benchmark/tau2/plans.py` runs it), counting one episode per draw seed: 9 of the 452 episodes that reached the
-decision shared their seed with an earlier one, so they repeated its draw. With M = 443 and m = 4 options, the
-**design-valid** bound on an option's harm rate is m · U, where U is the upper end of the two-sided
-Clopper-Pearson interval at level `beta / m` for the option's harms out of all M episodes. It uses only the
-randomization, so it holds for the decisions in your logs whatever the tasks were, and for all options at once with
-probability at least `1 - beta / 2`, provided the tail condition that `hoeffding_condition` checks holds for this M
-(otherwise nothing is certified). It is an upper bound only, so each option is `certified` or `unresolved`.
+With M = 443 and m = 4 options, the **design-valid** upper bound is min(1, m · U), where U is the upper end
+of the two-sided Clopper-Pearson interval at error level `beta / m` for the option's harms out of all M episodes.
+Under the [assignment assumptions](#what-you-must-check-yourself), the bounds cover all options at once
+with probability at least `1 - beta / 2` when `hoeffding_condition` passes for M. Otherwise the library
+certifies nothing by this method. Retry's 0.529 upper bound leaves it `unresolved` at 0.15.
+Showing that it exceeds the limit would require a lower bound above 0.15.
 An option name that is not on the menu raises an error, an option that was never drawn is never certified, and
 draw counts that are unlikely under uniform randomization raise a warning, since the bound assumes it.
 
-The guard takes the closest certified option and breaks ties by estimated completion: here both checks are
-certified at the same distance, and checking first completes more. With no certified option, `selected` is the
-closest option and `certified` is `False`: the guard has no guarantee, and `reason` says so.
+The guard takes the closest certified option. Here both checks pass at the same distance, so the higher
+estimated completion breaks the tie in favor of `check`. If none passes, `selected` defaults to the closest
+option and `certified` is `False`. The fallback has no risk guarantee.
 `bound="fixed_in_advance"` decides instead with the Clopper-Pearson interval at `beta / m` on each option's own
 draws (`fixed_lower`, `fixed_upper`). Given the draw counts it covers the same average over the logged decisions,
 however the tasks differ ([why](trials.md#conditional-count-lemma)), and it can also prove an option too risky
@@ -256,22 +260,19 @@ and the share w of the option's draws, the upper end is multiplied by the larges
 smallest. This holds however the batches differ in risk. The design-valid bound does not cover a topped-up
 collection, so choose `"fixed_in_advance"` or `"conditional"`.
 
-**Two looks.** Fix the top-up rule first: a function from the first batch's draw counts to the number of new
-episodes. Under that rule the first certificate and the topped-up one each hold for all options with
-probability at least `1 - beta / 2`, so both hold together with probability at least `1 - beta`. You may act on
-either. You may even decide from the first batch's outcomes whether to run the top-up at all, because the
-certificate you report is one of two that hold together. The number of new episodes must not depend on
-outcomes, and there is no third look.
+**Two looks.** Before seeing outcomes, fix the rule that maps the first batch's draw counts to the number
+of new episodes. Budget for both analyses if you may act on either. For example, using `beta = 0.025`
+for each set of two-sided intervals gives at least 95% joint coverage for one agent by a union bound.
 
-We wrote our rule (every option reaches 99 draws with probability 0.95) after the first batch's outcomes were
-known. It reads draw counts only, so the count of two looks holds under it. The count does not cover our choice
-of that rule: with other outcomes we might have written another one. We therefore report the result below as a
-second look, not as a planned analysis.
+**Historical top-up.** After the tests (newer than arXiv v1), the five Qwen agents got 2,294 more episodes.
+The sizing rule targeted a 95% chance of reaching 99 draws per option. It used counts alone, but we chose
+the rule after seeing the first outcomes. Treat this as a retrospective analysis. Neither check had a
+recorded harm in 435 new draws. One 0.8B verify-first run ended in error and counted as incomplete without
+harm. Counting it as harmed would put that option above the 0.05 upper-bound threshold.
 
-The paper's timeout collections were sized for a limit of 0.15. After its tests (newer than arXiv v1), the five
-Qwen agents got 2,294 more episodes, sized so that every option would reach 99 draws. Neither check harmed in
-435 new draws. Over all decisions of both batches, check then act is now certified at a limit of 0.05 for all
-five agents and verify first for four. For the 27B agent verify first ends at 0.052. Bounds are rounded up.
+Under the historical assignment assumptions, the per-agent `fixed_in_advance` upper bounds at `beta = 0.05`
+cover the common mix of reached decisions in both batches. Check then act passes 0.05 for all five agents
+and verify first for four. Bounds are rounded up.
 
 | Agent | Verify first | Bound | Check then act | Bound | Choice at 0.05 |
 |---|---:|---:|---:|---:|---|
@@ -290,6 +291,19 @@ the 27B agent, which moves from the retry to check then act. The unseen-task tes
 `benchmark/tau2/timeout_counts_topup.json`
 holds these counts with each batch's draws, and the
 [effects analysis](trials.md#exact-effects-with-one-episode-per-seed) compares the plans on them.
+
+### Several agents
+
+A certificate covers one agent. For one collection, `bound="design_valid"` gives at least `1 - beta / 2`
+joint coverage over that agent's options under the assumptions below. At `beta = 0.05` this is 0.975
+per agent and at least 0.875 across five agents by a union bound. Two planned analyses with the same
+per-agent error allowance of 0.025 each would give at least 0.75 across five agents and both looks.
+Use a bound that supports batches for the second look.
+
+At `beta = 0.005`, the single-collection guarantee across five agents rises to at least 0.9875.
+Applying this setting to the historical first collection, both checks still pass 0.15 for all five
+Qwen agents (upper bounds 0.078 to 0.121). The 27B agent's retry becomes unresolved at 0.159,
+so its choice changes to check then act.
 
 ### Draws without a grade, and counts left out
 
@@ -320,10 +334,12 @@ The proofs hold only if these are true. The code cannot check them for you:
 - the environment at deployment behaves like the one you sampled;
 - every call goes through the guard.
 
-For a decision certificate, the option must be drawn uniformly and independently in each episode, after everything
-that came before the decision, and applied at every later return of the decision in that episode. Episodes whose
-draws used the same seed repeat one draw: count only one of them. The bound speaks for the decisions in your logs:
-carrying it to new tasks assumes they resemble the logged ones, so test the frozen choice before you deploy it.
+For a decision certificate, assign options uniformly at the first occurrence and keep the assigned option
+for all repeats in that episode. Assignments must be mutually independent across episodes and independent
+of pre-decision histories and potential outcomes. Responses within each option must be independent across
+episodes given those histories. New τ² collections use a separate plan seed (`data.plan_seed`).
+Changing the agent, task mix or environment can change the average risk. Test the frozen choice on held-out
+tasks before deployment.
 
 ## More tools
 

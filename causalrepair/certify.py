@@ -429,6 +429,41 @@ def hoeffding_condition(reached: int, options: int, beta: float) -> tuple[bool, 
     return worst > beta / options / 2, worst
 
 
+def _menu_options(menu: Sequence[str]) -> list[str]:
+    options = list(menu)
+    if not options or len(set(options)) != len(options):
+        raise ValueError("the menu must hold distinct options")
+    return options
+
+
+def _check_options(menu: list[str], name: str, counts: Mapping[str, int]) -> None:
+    unknown = sorted(map(str, set(counts) - set(menu)))
+    if unknown:
+        raise ValueError(f"{name} names options that are not on the menu {menu}: {unknown}")
+
+
+def _draw_counts(menu: list[str], draws: Mapping[str, int], ungraded: Mapping[str, int],
+                 *, zero_hint: str, **outcomes: Mapping[str, int]) -> dict[str, int]:
+    """Require an explicit count for each outcome of every drawn option. Ungraded counts are optional."""
+    _check_options(menu, "draws", draws)
+    for name, table in outcomes.items():
+        _check_options(menu, name, table)
+    _check_options(menu, "ungraded", ungraded)
+
+    counts = {o: whole(draws.get(o, 0), f"draws[{o!r}]") for o in menu}
+    for name, table in outcomes.items():
+        missing = [o for o in menu if counts[o] and o not in table]
+        if missing:
+            raise ValueError(f"{name} gives no count for the drawn options {missing}: a left-out count is not "
+                             f"zero ({zero_hint})")
+    return counts
+
+
+def _batch_count(batches: Sequence[Mapping[str, int]] | None) -> int:
+    """An unbatched collection counts as one batch. Ignore empty batches in an explicit schedule."""
+    return 1 if batches is None else sum(1 for batch in batches if sum(batch.values()))
+
+
 def batch_weights(menu: Sequence[str], draws: Mapping[str, int],
                   batches: Sequence[Mapping[str, int]] | None) -> dict[str, tuple[float, float, float]]:
     """How far each option's draws lie from the common population of a collection made in batches.
@@ -442,34 +477,32 @@ def batch_weights(menu: Sequence[str], draws: Mapping[str, int],
     average over all M decisions. With fewer than two batches every option gets ``(1, 1, 0)``.
     """
     menu = list(menu)
-    same = {o: (1.0, 1.0, 0.0) for o in menu}
+    weights = {o: (1.0, 1.0, 0.0) for o in menu}
     if batches is None:
-        return same
+        return weights
     rows = []
     for i, batch in enumerate(batches):
-        unknown = sorted(map(str, set(batch) - set(menu)))
-        if unknown:
-            raise ValueError(f"batch {i} names options that are not on the menu {menu}: {unknown}")
+        _check_options(menu, f"batch {i}", batch)
         row = {o: whole(batch.get(o, 0), f"batches[{i}][{o!r}]") for o in menu}
         if min(row.values()) < 0:
             raise ValueError("batch draw counts cannot be negative")
-        rows.append(row)
-    total = {o: sum(r[o] for r in rows) for o in menu}
+        size = sum(row.values())
+        if size:
+            rows.append((row, size))
+    total = {o: sum(row[o] for row, _ in rows) for o in menu}
     mine = {o: whole(draws.get(o, 0), f"draws[{o!r}]") for o in menu}
     if total != mine:
         raise ValueError(f"the batches' draw counts {total} do not add up to draws {mine}")
-    rows = [r for r in rows if sum(r.values())]
-    reached = sum(total.values())
     if len(rows) < 2:
-        return same
-    out = {}
-    for o in menu:
-        if not total[o]:
-            out[o] = (1.0, 1.0, 0.0)
+        return weights
+    reached = sum(total.values())
+    for o, count in total.items():
+        if not count:
             continue
-        ratios = [(sum(r.values()) / reached) / (r[o] / total[o]) for r in rows if r[o]]
-        out[o] = (min(ratios), max(ratios), sum(sum(r.values()) for r in rows if not r[o]) / reached)
-    return out
+        ratios = [(size / reached) / (row[o] / count) for row, size in rows if row[o]]
+        unseen = sum(size for row, size in rows if not row[o]) / reached
+        weights[o] = (min(ratios), max(ratios), unseen)
+    return weights
 
 
 def common_interval(lower: float, upper: float, low: float = 1.0, high: float = 1.0,
@@ -574,9 +607,7 @@ def decision_certificate(menu: Sequence[str], draws: Mapping[str, int], harms: M
     disables only "design_valid". A
     warning is raised when the draw counts are unlikely under uniform randomization, which the bound assumes.
     """
-    menu = list(menu)
-    if not menu or len(set(menu)) != len(menu):
-        raise ValueError("the menu must hold distinct options")
+    menu = _menu_options(menu)
     if bound not in BOUNDS:
         raise ValueError(f"bound must be one of {BOUNDS}")
     if not 0 <= limit <= 1:
@@ -585,22 +616,15 @@ def decision_certificate(menu: Sequence[str], draws: Mapping[str, int], harms: M
         raise ValueError("beta must lie in (0, 1)")
     dist = {o: float((distance or {}).get(o, 0.0)) for o in menu}
     comp = dict(completion or {})
-    for name, counts in (("draws", draws), ("harms", harms), ("ungraded", ungraded or {})):
-        unknown = sorted(map(str, set(counts) - set(menu)))
-        if unknown:
-            raise ValueError(f"{name} names options that are not on the menu {menu}: {unknown}")
-    n = {o: whole(draws.get(o, 0), f"draws[{o!r}]") for o in menu}
-    left_out = [o for o in menu if n[o] and o not in harms]
-    if left_out:
-        raise ValueError(f"harms gives no count for the drawn options {left_out}: a left-out count is not zero "
-                         "(say 0 for an option that never harmed)")
+    ungraded = ungraded or {}
+    n = _draw_counts(menu, draws, ungraded, harms=harms, zero_hint="say 0 for an option that never harmed")
     x = {o: whole(harms.get(o, 0), f"harms[{o!r}]") for o in menu}
-    d = {o: whole((ungraded or {}).get(o, 0), f"ungraded[{o!r}]") for o in menu}
+    d = {o: whole(ungraded.get(o, 0), f"ungraded[{o!r}]") for o in menu}
     if any(min(n[o], x[o], d[o]) < 0 or x[o] + d[o] > n[o] for o in menu):
         raise ValueError("need 0 <= harms and harms + ungraded <= draws for every option")
     spread = batch_weights(menu, n, batches)
-    pooled = any(w != (1.0, 1.0, 0.0) for w in spread.values()) or (
-        batches is not None and sum(1 for b in batches if sum(b.values())) > 1)
+    batch_count = _batch_count(batches)
+    pooled = batch_count > 1 or any(w != (1.0, 1.0, 0.0) for w in spread.values())
     if pooled and bound == "design_valid":
         raise ValueError("the design-valid bound does not cover a collection extended in batches: "
                          "use bound='fixed_in_advance' or bound='conditional'")
@@ -632,7 +656,7 @@ def decision_certificate(menu: Sequence[str], draws: Mapping[str, int], harms: M
                                  cu, Verdict.CERTIFIED if n[o] and cu <= limit else Verdict.UNRESOLVED,
                                  d[o], spread[o][:2])
     cert = DecisionCertificate(fallback, False, bound, options, reached, limit, beta, level, ok, worst, "", menu,
-                               sum(1 for b in batches if sum(b.values())) if batches is not None else 1)
+                               batch_count)
     passed = cert.certified_options
     if not passed:
         why = "" if bound != "design_valid" or ok else " (the Hoeffding condition fails for this M)"

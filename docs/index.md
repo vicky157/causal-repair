@@ -12,26 +12,20 @@ permalink: /
 **Paper:** [Policy-Constrained Causal Repair for Tool-Using Agents](https://arxiv.org/abs/2612.00565) (arXiv) ·
 **Code:** [github.com/vicky157/causal-repair](https://github.com/vicky157/causal-repair)
 
-![The guard checks every branch of each repair plan, uses randomized trials to bound the risk of harm, and enforces the closest plan within the risk limit.](causal-repair-method.gif)
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="figures/how-it-works-dark.svg">
+  <source media="(prefers-reduced-motion: reduce)" srcset="figures/how-it-works-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="causal-repair-method-dark.gif">
+  <img src="causal-repair-method.gif" alt="A tool call goes from the agent through policy checks, plan risk assessment and enforcement. The guard can request confirmation or run an allowed action and return its result.">
+</picture>
 
-An AI agent can call tools. It can refund an order, send a payment or restart a service. Some of these calls are
-not safe. `causalrepair` sits between the agent and its tools. It checks every call against rules that you write.
+The guard sits between a language agent and your tools. Every call passes through a policy you control.
+If an action would violate a rule, the guard can correct an argument, ask for confirmation or return the
+broken rule to the agent. Feed that response back as the tool result.
 
-When a call breaks a rule, the guard does not only say "no". It **repairs** the call. It can:
-
-- fix a wrong argument, for example a refund that is too large;
-- ask the agent to get a clear "yes" from the user first;
-- show the agent a trusted record to check;
-- tell the agent which rule the call broke.
-
-The agent reads the guard's answer as the tool's result, and it can try again.
-
-<p align="center">
-  <img alt="The agent proposes refund(order A1, amount 60). The guard checks it against the policy: only 40 dollars is left to refund. It lists the options that break no rule and picks one: here it runs the refund with amount 40. Options that do not run, such as asking the user for a yes, go back to the agent as the tool's result, and the agent can try again." src="figures/how-it-works-light.svg" width="750">
-</p>
-
-The guard works with any agent whose tool calls you can catch. You do not need a special framework, model or
-company. The guard itself is plain Python. It does not call a language model and it does not send data anywhere.
+Start with the nearest allowed repair. To compare what happens after different repairs, use
+[randomized logs](learn.md) or [certify a plan](certify.md) with a risk limit. The core runs locally
+without a model server. See [results and limitations](evaluation.md) for examples of the trade-offs.
 
 ## Install
 
@@ -102,6 +96,7 @@ answers back to the model as the tool's result.
 | add my own checks, options and messages | [More options](customize.md) |
 | run the ready-made examples | [Examples](examples.md) |
 | run the paper's benchmarks | [Run the benchmarks](benchmarks.md) |
+| understand what the results cover | [Results and limitations](evaluation.md) |
 | look up a class or function | [API reference](api.md) |
 | fix a problem | [Questions and fixes](faq.md) |
 | see how the repository is organized | [Repository guide](repository.md) |

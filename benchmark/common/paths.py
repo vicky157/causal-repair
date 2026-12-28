@@ -22,7 +22,13 @@ SOURCES = {
     "agentdyn": ("https://github.com/SaFo-Lab/AgentDyn.git", "5353cf7615b135cace8d07c8f12dac53a16b6db3",
                  "AgentDyn", "src"),
     "dtap": ("https://github.com/AI-secure/DecodingTrust-Agent.git", "e0323a52", "DecodingTrust-Agent", "."),
+    "carbench": ("https://github.com/CAR-bench/car-bench.git", "ce6dc9d08f4ff81eb4c1a5c317aff25112ee950b",
+                 "car-bench", "."),
 }
+
+# Hugging Face dataset id, pinned revision, directory under BENCH
+CARBENCH_DATASET = ("johanneskirmayr/car-bench-dataset", "1fcf24ad802c42e04a0d8fe05b5ca0d481a4e7af",
+                    "car-bench-dataset")
 
 
 def source_dir(name: str) -> Path:

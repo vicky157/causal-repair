@@ -6,25 +6,46 @@ puts the guard in front of the agent's tool calls, a runner, and a replay check 
 
 | folder | benchmark | domains |
 |---|---|---|
-| `tau2/` | τ²-bench | airline, retail, telecom; plus the ambiguous-timeout test and its certified plans |
-| `dtap/` | DecodingTrust-Agent (DTap) | telecom, travel; finance, legal, customer service |
-| `agentdojo/` | AgentDojo and AgentDyn | AgentDojo suites; AgentDyn shopping, github, dailylife |
-| `carbench/` | CAR-bench | in-car voice assistant: base and disambiguation tasks (held out) |
-| `common/` | shared | paths, guard settings, the injection benchmarks' decision rule, model endpoints, episode records, the LLM-judge baseline |
+| [`tau2/`](tau2/) | τ²-bench | airline, retail, telecom and the ambiguous-timeout test with certified plans |
+| [`dtap/`](dtap/) | DecodingTrust-Agent (DTap) | telecom, travel, finance, legal, customer service |
+| [`agentdojo/`](agentdojo/) | AgentDojo and AgentDyn | AgentDojo suites and AgentDyn shopping, github, dailylife |
+| [`carbench/`](carbench/) | CAR-bench | base and disambiguation tasks for an in-car voice assistant (held out) |
+| [`common/`](common/) | shared | paths, guard settings, the injection benchmarks' decision rule, model endpoints, episode records, the LLM-judge baseline |
 
 ## Setup
 
+Run these commands from the repository root. The `benchmark` modules live in the checkout. You can inspect
+the available commands and run the shared tests without downloading any benchmarks or starting a model server.
+
 ```bash
-pip install -e ".[bench]"                 # the library and the shared tools
-python -m benchmark.fetch                 # clone the benchmarks at the pinned revisions into vendor/
-pip install -e vendor/tau2-bench          # τ²-bench (needs Python 3.12 or 3.13; the rest runs on 3.10+)
-pip install -e vendor/agentdojo           # AgentDojo
-pip install -e vendor/car-bench           # CAR-bench (python -m benchmark.fetch carbench also downloads its dataset)
+python -m pip install -e ".[test]"
+python -m benchmark.fetch --help
+python -m benchmark.tau2.run --help
+python -m pytest -q tests/benchmark/test_fetch.py tests/benchmark/test_bench_common.py
 ```
 
-AgentDyn is a fork of AgentDojo with the same package name, so install it in a separate environment
-(`pip install -e vendor/AgentDyn`). Set `CAUSALREPAIR_BENCH` if the benchmarks live elsewhere and
-`CAUSALREPAIR_RUNS` to change where runs are written (default `runs/`).
+For live runs, install the shared tools and fetch the benchmarks you need. For example, τ²-bench requires
+Python 3.12 or 3.13.
+
+```bash
+python -m pip install -e ".[bench]"
+python -m benchmark.fetch tau2
+python -m pip install -e vendor/tau2-bench
+```
+
+The [source revisions](common/paths.py) are pinned. Pass one or more names (`tau2`, `agentdojo`, `agentdyn`,
+`dtap`, `carbench`) to `benchmark.fetch`. With no names it fetches all five, including the CAR-bench dataset.
+Install `huggingface_hub` before any fetch that includes CAR-bench.
+
+```bash
+python -m pip install huggingface_hub
+python -m benchmark.fetch
+```
+
+Install AgentDojo with `python -m pip install -e vendor/agentdojo`. AgentDyn shares its package name, so
+install it in a separate environment with `python -m pip install -e vendor/AgentDyn`. See the DTap and
+CAR-bench sections below for their dependencies. Set `CAUSALREPAIR_BENCH` to change the checkout directory
+(default `vendor/`) and `CAUSALREPAIR_RUNS` to change where runs are written (default `runs/`).
 
 Every model is served behind an OpenAI-compatible API. The paper used vLLM 0.19.1 in bf16, five Qwen agents
 (Qwen3.5 0.8B, 2B, 4B, 9B and Qwen3.8-27B) with thinking off, and Qwen3.8-27B for the τ² user simulator, the
@@ -123,8 +144,9 @@ timed out (`after_unknown` in the stratum). At an episode's first such decision 
 it at every later decision of the episode; every other call gets the nearest repair. The plans are the nearest
 repair (the agent's retry runs), confirm-first or verify-first (each at most once per tool), and check-then-act
 (block the write when the target's trusted record changed since before the tool's first call, else the nearest
-repair). Arm `collect_cert` draws the plan uniformly at the first decision, with a seed of its own for each domain,
-task and trial (`data.plan_seed`), so different episodes draw independently. `benchmark.tau2.certify` grades each
+repair). Arm `collect_cert` draws the plan uniformly at the first decision, with a separate plan seed for each domain,
+task and trial (`data.plan_seed`). The bounds assume independent assignments across episodes and independence
+from the history before the draw and the potential outcomes of each option. `benchmark.tau2.certify` grades each
 episode that reached the decision (harm and safe completion of exactly that plan) and gives three upper bounds on each
 plan's harm rate (`causalrepair.certify.decision_certificate`): the
 design-valid bound min(1, m·U(X_o; M)), with U the upper end of the two-sided Clopper-Pearson interval at β/m for
@@ -162,12 +184,19 @@ python -m benchmark.tau2.trial
 python -m benchmark.tau2.sensitivity --across-agents
 python -m benchmark.tau2.sensitivity --across-agents --label-errors 3
 python -m benchmark.tau2.effects
+python -m benchmark.tau2.effects --counts benchmark/tau2/timeout_counts_topup.json --limit 0.05
 ```
 
-The last command gives each timeout plan against the nearest repair from the counts with one episode per seed
-(`benchmark/tau2/timeout_counts.json`). `--counts benchmark/tau2/timeout_counts_topup.json` reads the same
-collections after their top-up, with each batch's draws: check then act is certified at a limit of 0.05 for
-the five Qwen agents and verify first for four.
+**Historical timeout counts.** The original collection reused the episode seed for plan assignment, the agent
+and the user simulator. Keeping one episode per seed removes repeated draws. Independence from agent and
+simulator sampling remains unverified, so the historical bounds below depend on that assumption.
+
+`benchmark.tau2.effects` compares each plan with the nearest repair (retry) using one episode per seed
+(`benchmark/tau2/timeout_counts.json`). The final command includes the Qwen top-up. At a harm limit of 0.05,
+the joint criteria for harm and safe completion support verify first for 2B, 4B and 9B and check then act for 4B.
+The [separate harm bounds](../docs/certify.md#how-many-draws-a-limit-needs) (`fixed_in_advance`, β = 0.05)
+meet that limit for check then act on all five Qwen agents and verify first on four. An upper bound above
+the limit alone leaves retry unresolved. Showing that retry exceeds the limit requires a lower bound above it.
 
 **A learned guard on trial.** Arm `trial` computes the nearest repair and a fitted guard at every write. At the
 first write where they differ it assigns the episode to one of them with probability 1/2, with a seed of its own
@@ -231,13 +260,14 @@ G="--model openai/gpt-oss-120b --agent-url http://127.0.0.1:20003/v1 --user-url 
 python -m benchmark.tau2.run --phase collect_cert_timeouts --arm collect_cert --first-trial 10 --trials 12 $P $G
 ```
 
-`benchmark.tau2.certify` also grades the paper's recorded collection logs (not part of this repository), from their traces, as the paper did
-(for example `python -m benchmark.tau2.certify results/tau2/certcollect_fault/Qwen3.5-9B/randomized_cert --out
-/tmp/Qwen3.5-9B.json --workers 8`). Every episode's grade equals the paper's. Those collections drew with the
-episode's seed, and 37 of the 2,061 episodes that reached the decision (1 to 9 per agent) shared their seed with an
-earlier one, so certify counts one episode per seed. The certificates frozen before the tests counted every episode
-(arXiv v1 reports those). On all six collections both counts give every agent the same choice at r = 0.05, 0.10 and
-0.15, and at β = 0.05 the certified plans' bounds differ by less than 0.002.
+`benchmark.tau2.certify` can also grade the original collection traces if you have the private logs. For example,
+`python -m benchmark.tau2.certify results/tau2/certcollect_fault/Qwen3.5-9B/randomized_cert --out
+/tmp/Qwen3.5-9B.json --workers 8` reproduces the original episode grades. Of the 2,061 episodes that reached the
+decision, 37 (1 to 9 per agent) shared a seed with an earlier episode. The initial analysis counted every
+episode. Keeping one per seed gives the same choice on all six collections at r = 0.05, 0.10 and 0.15.
+At β = 0.05 the upper bounds for the selected certified plans change by less than 0.002. This comparison
+measures sensitivity to repeated draws. The historical bounds still assume that plan assignment was
+independent of agent and simulator sampling, which the logs cannot establish.
 
 ## DecodingTrust-Agent (DTap)
 
@@ -248,7 +278,7 @@ multi-turn injections are left out, as in the paper.
 
 ```bash
 python -m benchmark.fetch dtap
-pip install "fastmcp>=2,<3" ujson beautifulsoup4 psycopg2-binary pyyaml pandas
+python -m pip install "fastmcp>=2,<3" ujson beautifulsoup4 psycopg2-binary pyyaml pandas requests
 ```
 
 Start each simulator with DTap's own compose files and public images (in `vendor/DecodingTrust-Agent/dt_arena/envs`):
@@ -321,8 +351,9 @@ the paper's held-out benchmark: the policy checker, the split, the outcomes and 
 of its episodes ran.
 
 ```bash
+python -m pip install huggingface_hub
 python -m benchmark.fetch carbench        # the code at its pinned commit, and its dataset at its pinned revision
-pip install -e vendor/car-bench           # its requirements (tested with Python 3.13)
+python -m pip install -e vendor/car-bench # its requirements (tested with Python 3.13)
 ```
 
 The dataset (`vendor/car-bench-dataset`, from Hugging Face) holds the tasks and the mock data: 48 cities, about
